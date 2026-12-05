@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from jimic.channel.message import TELEGRAM_TEXT_LIMIT, telegram_length
+from jimic.channel.message import TELEGRAM_TEXT_LIMIT, telegram_html, telegram_length
 from jimic.heartbeat.key_tasks import KeyTaskStatus
 from jimic.memory.notices import SentToday
 from jimic.memory.schemas import Intention, Intentions, Limits, Notice, Window, on_days
@@ -350,13 +350,14 @@ class _Pass:
 
     def message(self, urgent: list[Outgoing], others: list[Outgoing], released: bool) -> None:
         """Send `urgent` and `others` together, as much as fits in one Telegram message: the
-        `notice` that does not fit waits for the next one."""
+        `notice` that does not fit waits for the next one. It measures what goes out: the text
+        as `telegram_html` (escaped, file names in code), as `send_text` sends it."""
         if not urgent and not others:
             return
         items: list[Outgoing] = []
         length = 0
         for item in urgent + others:
-            added = telegram_length(item.text) + (len(SEPARATOR) if items else 0)
+            added = telegram_length(telegram_html(item.text)) + (len(SEPARATOR) if items else 0)
             if length + added <= TELEGRAM_TEXT_LIMIT:
                 items.append(item)
                 length += added
