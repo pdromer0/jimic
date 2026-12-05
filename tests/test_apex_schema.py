@@ -151,6 +151,29 @@ def test_la_semana_tipo_manda_sobre_la_nota():
     assert (foto.planned_today, foto.planned_today_unknown) == ("Empuje · fuerza", None)
 
 
+@pytest.mark.parametrize(
+    ("now", "unknown"),
+    [
+        ("2030-01-07 09:00", None),  # nota de hoy: día sin sesión, se sabe que no hay plan
+        ("2030-01-08 09:00", True),  # nota de ayer: desconocido, como cualquier nota de otro día
+    ],
+)
+def test_una_nota_con_hoy_plan_nulo_es_un_dia_sin_sesion(now, unknown):
+    """APEX escribe `PLAN_SEMANAL.get(weekday)`: `null` es un día sin sesión en su semana tipo
+    (ajuste de la revisión). Pilla `hoy_plan: str`, que rompería la nota entera."""
+    data = invented_new()
+    data["operativa_estado"]["hoy_plan"] = None
+    parsed = parse_apex(data)
+    assert not isinstance(parsed, str)
+    assert parsed[1] == ()
+    foto = build_snapshot(parsed[0], madrid(now), MADRID, parsed[1])
+    assert (foto.planned_today, foto.planned_today_unknown, foto.broken_parts) == (
+        None,
+        unknown,
+        (),
+    )
+
+
 def test_una_nota_en_blanco_es_desconocido():
     foto = new_snapshot("2030-01-07 09:00", plan="  ")
     assert (foto.planned_today, foto.planned_today_unknown) == (None, True)
@@ -464,7 +487,6 @@ def test_la_semana_tipo_y_la_nota_son_opcionales_en_el_contrato():
     ("path", "value"),
     [
         (["operativa_estado", "hoy_plan"], 3),
-        (["operativa_estado", "hoy_plan"], None),
         (["operativa_estado", "ayer", "fecha"], "2030-01-06T00:00"),
         (["operativa_estado", "ayer"], "2030-01-06"),
     ],

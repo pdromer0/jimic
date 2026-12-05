@@ -127,7 +127,8 @@ class Note(_Used):
     """`operativa_estado`: the workout of the day APEX synced (`hoy_plan`), which is the day
     after `ayer.fecha`."""
 
-    hoy_plan: str
+    hoy_plan: str | None
+    """`None` (APEX's `PLAN_SEMANAL.get(weekday)`) is a day without a session in its week."""
     ayer: Yesterday
 
 
@@ -267,8 +268,11 @@ def _planned_today(data: ApexData, today: date) -> _Planned:
     if known:
         return known, planned
     note = data.operativa_estado
-    if note is not None and note.ayer.fecha + timedelta(days=1) == today and note.hoy_plan.strip():
-        return True, note.hoy_plan
+    if note is not None and note.ayer.fecha + timedelta(days=1) == today:
+        if note.hoy_plan is None:  # no session today in APEX's week: known, no plan
+            return True, None
+        if note.hoy_plan.strip():
+            return True, note.hoy_plan
     return False, None
 
 

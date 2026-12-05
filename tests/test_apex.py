@@ -318,6 +318,20 @@ def test_una_parte_que_se_arregla_y_se_vuelve_a_romper_avisa_otra_vez(tmp_path, 
     assert len(warnings(caplog)) == 2
 
 
+def test_la_nota_de_hoy_con_hoy_plan_nulo_no_es_una_parte_rota_ni_avisa(tmp_path, clock, caplog):
+    """Un día sin sesión en la semana tipo de APEX (`hoy_plan: null`): sin plan, sin parte rota
+    y sin log (ajuste de la revisión; el aviso del latido sale solo de `broken_parts`)."""
+    data = invented_new()
+    data["operativa_estado"]["hoy_plan"] = None
+    file = write_apex(tmp_path / "apex_db.json", data)
+    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+        snapshot = make_reader(file, clock).read_today()
+    assert snapshot.available
+    assert (snapshot.planned_today, snapshot.planned_today_unknown) == (None, None)
+    assert snapshot.broken_parts == ()
+    assert warnings(caplog) == []
+
+
 def test_el_formato_nuevo_sin_semana_tipo_da_la_foto_entera(tmp_path, clock):
     """Criterio del issue: sin `estructura_semanal`, objetivos, entrenos y biométricos."""
     file = write_apex(tmp_path / "apex_db.json", invented_new())
