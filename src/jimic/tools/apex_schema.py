@@ -131,7 +131,8 @@ class Block(_Used):
 class Day(_Used):
     fecha: ApexDate
     titulo: str
-    es_fuerza: bool = False
+    es_fuerza: bool | None = None
+    """`None` when missing: unknown, never «not strength»."""
     foco: str | None = None
     """Missing in the filler days (`plantilla`) of the real API."""
     bloques: list[Block] | None = None
@@ -281,7 +282,8 @@ class PlannedDetail(_Out):
     """What the agent sees of a planned day besides its title (AP-4): never the technical sheet
     (`setup`, `ejecucion`, `errores`) nor the prescription."""
 
-    strength: bool
+    strength: bool | None = None
+    """`None` when APEX does not say it."""
     focus: str | None = None
     blocks: list[PlannedBlock] | None = None
     """`None` in a filler week."""
@@ -298,7 +300,9 @@ class PlannedDetail(_Out):
 
     def to_text(self) -> str:
         """`fuerza; foco: …; Bloque A: Ejercicio 1, Ejercicio 2` for the close summary."""
-        parts = ["fuerza" if self.strength else "no es de fuerza"]
+        parts = []
+        if self.strength is not None:
+            parts.append("fuerza" if self.strength else "no es de fuerza")
         if self.focus:
             parts.append(f"foco: {self.focus}")
         for block in self.blocks or []:

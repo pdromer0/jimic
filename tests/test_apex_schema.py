@@ -415,7 +415,18 @@ def test_un_dia_de_un_tipo_desconocido_con_menos_campos_no_rompe_nada():
     foto = snapshot_of(data)
     assert foto.planned_today == "Algo nuevo"
     assert foto.planned_today_detail is not None
-    assert foto.planned_today_detail.strength is False
+    assert json.loads(foto.planned_today_detail.model_dump_json(exclude_none=True)) == {}
+
+
+def test_un_dia_sin_es_fuerza_no_se_da_por_no_de_fuerza():
+    """Revisión propia: sin `es_fuerza`, ni el agente ni el resumen del cierre leen «no es de
+    fuerza»; se calla lo que APEX no dice."""
+    data = invented()
+    del data["plan"]["semanas"][1]["dias"][1]["es_fuerza"]  # el martes 8, mañana
+    foto = snapshot_of(data)
+    assert foto.planned_tomorrow_detail is not None
+    assert foto.planned_tomorrow_detail.strength is None
+    assert foto.planned_tomorrow_detail.to_text() == "foco: Cadera"
 
 
 def test_el_contrato_no_exige_una_sesion_un_objetivo_ni_una_semana():
