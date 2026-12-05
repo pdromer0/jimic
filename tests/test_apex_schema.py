@@ -199,7 +199,12 @@ def test_el_desconocido_solo_llega_al_modelo_cuando_lo_es():
 
 @pytest.mark.parametrize(
     ("document", "code"),
-    [(None, "invalid_format:root"), ([], "invalid_format:root"), ({}, "invalid_format:meta")],
+    [
+        (None, "invalid_format:root"),
+        ([], "invalid_format:root"),
+        ({}, "invalid_format:meta"),
+        ({"v2": {}, "biometricos": {}}, "invalid_format:meta"),  # lo opcional solo no es APEX
+    ],
 )
 def test_sin_ninguna_parte_legible_no_hay_datos_sino_un_codigo(document, code):
     assert parse_apex(document) == code

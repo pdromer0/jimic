@@ -30,12 +30,14 @@ RECENT_DAYS = 7
 IN_PROGRESS = "en curso"
 """The value of `estado` of the goals that count: it is what APEX writes."""
 SECTIONS = ("meta", "plan", "entrenamientos", "objetivos", "biometricos")
-"""The parts that hold data: the snapshot is available if one of them can be read."""
 NOTE = "operativa_estado"
 """APEX's note of the day (format of 1-Dec-2026): optional, and alone it is not enough."""
 PARTS = (*SECTIONS, NOTE)
 OPTIONAL = frozenset({"biometricos", NOTE})
 """Parts that may be missing from the file without being broken."""
+CORE = tuple(part for part in SECTIONS if part not in OPTIONAL)
+"""The snapshot is available if one of these can be read: the optional ones alone (`{"biometricos":
+{}}`) are no APEX."""
 
 
 def _parse_date(value: object) -> date:
@@ -153,7 +155,7 @@ _ADAPTERS: dict[str, TypeAdapter] = {
 
 def parse_apex(document: object) -> tuple[ApexData, tuple[str, ...]] | str:
     """Each part validated on its own: the data with the broken parts as `None`, and the names
-    of those parts in the order of `PARTS`; or a code when nothing usable is left
+    of those parts in the order of `PARTS`; or a code when no part of `CORE` is left
     (`invalid_format:root` if it is not an object, else the code of the first broken part)."""
     if not isinstance(document, dict):
         return "invalid_format:root"
@@ -167,7 +169,7 @@ def parse_apex(document: object) -> tuple[ApexData, tuple[str, ...]] | str:
         except ValidationError:
             broken.append(name)
             parts[name] = None
-    if not any(parts.get(name) is not None for name in SECTIONS):
+    if not any(parts.get(name) is not None for name in CORE):
         return f"invalid_format:{broken[0]}" if broken else "invalid_format:root"
     return ApexData.model_validate(parts), tuple(broken)
 
