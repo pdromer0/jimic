@@ -26,7 +26,7 @@ VALID_ENV = {
     "TOKEN_TELEGRAM": "test-token-telegram-456",
     "CHAT_TELEGRAM": "987654321",
     "TOKEN_TODOIST": "test-token-todoist-789",
-    "RUTA_APEX": "/datos/inventados/apex.json",
+    "RUTA_APEX_API": "/datos/inventados/api/v1",
 }
 """Un `.env` válido de producción con valores inventados y fáciles de buscar en un texto. El
 modelo del latido es uno de verdad: `jimic run` no arranca con uno sin precio."""

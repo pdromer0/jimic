@@ -19,6 +19,8 @@ NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]
 NonEmptySecret = Annotated[SecretStr, Field(min_length=1)]
 
 DEV_ONLY_KEY = "PROYECTO_PRUEBAS_TODOIST"
+RENAMED = {"RUTA_APEX": "RUTA_APEX_API (la carpeta api/v1 de APEX)"}
+"""Old keys and what replaced them (issue #62): named, because they are known literals."""
 
 
 class ConfigError(Exception):
@@ -36,10 +38,11 @@ class Settings(BaseSettings):
     telegram_token: NonEmptySecret = Field(alias="TOKEN_TELEGRAM")
     telegram_chat_id: int = Field(alias="CHAT_TELEGRAM")
     todoist_token: NonEmptySecret = Field(alias="TOKEN_TODOIST")
-    apex_path: Path = Field(alias="RUTA_APEX")
+    apex_api_path: Path = Field(alias="RUTA_APEX_API")
+    """The folder `api/v1` of APEX's read-only API (issue #62)."""
     todoist_test_project: NonEmptyStr | None = Field(default=None, alias=DEV_ONLY_KEY)
 
-    @field_validator("apex_path", mode="before")
+    @field_validator("apex_api_path", mode="before")
     @classmethod
     def _apex_path_not_empty(cls, value: Any) -> Any:
         # `Path("")` is `.`: an empty value must fail like the other empty strings.
@@ -72,6 +75,10 @@ def _format_errors(exc: ValidationError) -> list[str]:
     unknown = 0
     for error in exc.errors(include_input=False, include_url=False, include_context=False):
         if error["type"] == "extra_forbidden":
+            old = str(error["loc"][0]).upper() if error["loc"] else ""
+            if old in RENAMED:  # compared with a literal: what is shown is never what was read
+                problems.append(f"{old} ya no se usa: la clave es ahora {RENAMED[old]}")
+                continue
             # Never named: a token pasted with `=` in it (`abc==`) is read as the key `abc`.
             unknown += 1
             continue
