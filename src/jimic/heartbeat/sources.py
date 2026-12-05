@@ -2,8 +2,8 @@
 
 `open_sources` is the one place that builds them for the service: Todoist through
 `build_todoist` (so with `ENTORNO=dev` the guard is always there), Calendar with the permission
-of this copy, and APEX from its local file. Leaving the block closes the Todoist connection,
-also after an error.
+of this copy, and APEX from the local folder of its API (`RUTA_APEX_API`). Leaving the block
+closes the Todoist connection, also after an error.
 """
 
 from collections.abc import AsyncGenerator
@@ -35,7 +35,7 @@ async def open_sources(
         yield Sources(
             todoist=todoist,
             calendar=build_calendar(paths, settings.timezone),
-            apex=LocalApexReader(settings.apex_path, clock, settings.timezone),
+            apex=LocalApexReader(settings.apex_api_path, clock, settings.timezone),
         )
     finally:
         await todoist.close()

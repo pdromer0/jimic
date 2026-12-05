@@ -42,13 +42,13 @@ logger = logging.getLogger(__name__)
 INTERVAL = timedelta(minutes=15)
 SOURCE_NAMES = {"calendar": "el calendario", "tasks": "las tareas de Todoist", "apex": "APEX"}
 APEX_PART_NAMES = {
-    "meta": "la fecha de sincronización",
+    "manifiesto": "la fecha de sincronización",
     "plan": "el plan",
-    "entrenamientos": "los entrenamientos",
+    "ejecutado": "los entrenamientos hechos",
     "objetivos": "los objetivos",
-    "biometricos": "los biométricos",
-    "operativa_estado": "la nota del entreno de hoy",
+    "biometria": "los biométricos",
 }
+"""The files of APEX's API (issue #62); a stored notice with an old name shows it as it is."""
 HINTS = {"calendar:auth": "Para volver a darle permiso: jimic google autorizar"}
 """The command to run when a source needs Pedro (pending of task 1.5)."""
 MEANWHILE = "Mientras tanto, tus avisos salen a su hora por defecto con un texto sencillo."

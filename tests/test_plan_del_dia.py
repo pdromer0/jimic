@@ -8,7 +8,7 @@ como el motor; Todoist, el doble detrás del lector y el escritor de verdad. Tod
 
 import pytest
 from agent_data import FakeAgent, ToolCall, result_message
-from apex_data import invented_new, invented_snapshot
+from apex_data import invented_snapshot
 from execution_data import todoist_task
 from heartbeat_data import PLAN
 from plan_data import (
@@ -164,14 +164,15 @@ def test_si_el_agente_no_puede_sale_el_minimo_con_los_habitos_altos(conn, tmp_pa
 @pytest.mark.parametrize(
     ("now", "line"),
     [
-        ("2030-01-07 09:00", "Hoy toca Pierna · fuerza."),  # la nota de APEX es de hoy
-        ("2030-01-08 09:00", minimal.UNKNOWN_TRAINING),  # la nota es de ayer
+        ("2030-01-07 09:00", "Hoy toca Empuje · fuerza."),
+        ("2030-01-14 09:00", "Hoy toca previsto Empuje · fuerza (semana sin cerrar)."),
+        ("2030-01-12 09:00", None),  # sin entreno ese día
+        ("2030-01-21 09:00", minimal.UNKNOWN_TRAINING),  # fuera de todas las semanas
     ],
 )
-def test_el_plan_minimo_no_se_inventa_el_entreno_desconocido(now, line):
-    """Pilla «desconocido» tratado como «sin plan» o un «Hoy toca» con la sesión de otro día
-    (versiones incorrectas 1 y 2)."""
-    assert minimal.training_line(invented_snapshot(now, invented_new())) == line
+def test_el_plan_minimo_dice_previsto_y_no_se_inventa_el_entreno_desconocido(now, line):
+    """Pilla «desconocido» tratado como «sin plan» y un previsto dicho como cerrado (AP-2)."""
+    assert minimal.training_line(invented_snapshot(now)) == line
 
 
 def test_con_el_tope_diario_sale_el_minimo_sin_llamar_al_sdk(conn, tmp_path):

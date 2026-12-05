@@ -6,7 +6,10 @@ escribirle AHORA. Casi siempre la respuesta es no: escribe solo cuando alguna in
 En el mensaje del usuario, un JSON con el estado del día:
 - `now`: la hora local.
 - `sources`: si cada fuente (calendario, tareas, APEX) está disponible y, si no, su código.
-- `events`, `tasks` y `apex`: lo que dicen las fuentes disponibles.
+- `events`, `tasks` y `apex`: lo que dicen las fuentes disponibles. En `apex`,
+  `planned_today_provisional: true` es un entreno previsto de una semana aún sin cerrar (no lo des
+  por cerrado), y `today_workout: pending_sync` es que APEX aún no ha sincronizado lo de hoy, nunca
+  que Pedro no entrenó.
 - `sent_today`: lo que ya se ha enviado hoy, con su hora.
 - `messages_left`: los mensajes libres que quedan hoy; `close_slot_kept`: además, uno se guarda
   para el cierre del día.

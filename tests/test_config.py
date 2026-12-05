@@ -44,7 +44,7 @@ def test_un_env_valido_se_carga_con_sus_tipos():
     settings = load_settings(resolve_paths(os.environ))
     assert settings.timezone.key == "Europe/Madrid"
     assert settings.telegram_chat_id == 987654321
-    assert settings.apex_path == Path("/datos/inventados/apex.json")
+    assert settings.apex_api_path == Path("/datos/inventados/api/v1")
     assert settings.todoist_test_project is None
     assert settings.telegram_token.get_secret_value() == "test-token-telegram-456"
     assert "test-token-telegram-456" not in repr(settings)
@@ -70,9 +70,9 @@ def test_valores_invalidos_se_nombran_sin_imprimirlos():
 
 
 def test_un_valor_vacio_es_un_error():
-    """Pilla `RUTA_APEX=` aceptada como `.` y un token vacío aceptado."""
-    problems = load_problems(VALID_ENV | {"TOKEN_TELEGRAM": "", "RUTA_APEX": ""})
-    assert problems == ["- TOKEN_TELEGRAM está vacía", "- RUTA_APEX está vacía"]
+    """Pilla `RUTA_APEX_API=` aceptada como `.` y un token vacío aceptado."""
+    problems = load_problems(VALID_ENV | {"TOKEN_TELEGRAM": "", "RUTA_APEX_API": ""})
+    assert problems == ["- TOKEN_TELEGRAM está vacía", "- RUTA_APEX_API está vacía"]
 
 
 def test_una_clave_desconocida_es_un_error_sin_nombrarla():
@@ -163,3 +163,22 @@ def test_un_env_sin_permiso_de_lectura_es_un_error():
     with pytest.raises(ConfigError) as excinfo:
         load_settings(resolve_paths(os.environ))
     assert str(excinfo.value) == f"no se puede leer {env_file} (PermissionError)"
+
+
+def test_la_clave_vieja_de_apex_no_arranca_y_dice_cual_es_la_nueva():
+    """Pilla `RUTA_APEX` como una clave desconocida sin nombre (versión 8): al actualizar, el
+    `.env` viejo dice qué cambiar (AP-8), sin el valor."""
+    values = {k: v for k, v in VALID_ENV.items() if k != "RUTA_APEX_API"}
+    problems = load_problems(values | {"RUTA_APEX": "/datos/inventados/zq5/apex_db.json"})
+    assert problems == [
+        "- falta RUTA_APEX_API",
+        "- RUTA_APEX ya no se usa: la clave es ahora RUTA_APEX_API (la carpeta api/v1 de APEX)",
+    ]
+    assert_no_values(problems, ["zq5"])
+
+
+def test_la_clave_vieja_junto_a_la_nueva_tampoco_arranca():
+    problems = load_problems(VALID_ENV | {"RUTA_APEX": "/datos/inventados/apex_db.json"})
+    assert problems == [
+        "- RUTA_APEX ya no se usa: la clave es ahora RUTA_APEX_API (la carpeta api/v1 de APEX)"
+    ]

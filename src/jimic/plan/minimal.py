@@ -68,6 +68,8 @@ def training_line(apex: ApexSnapshot) -> str | None:
         return "Hoy ya has entrenado: bien hecho."
     if apex.planned_today_unknown:
         return UNKNOWN_TRAINING
+    if apex.planned_today and apex.planned_today_provisional:
+        return f"Hoy toca previsto {apex.planned_today} (semana sin cerrar)."
     if apex.planned_today:
         return f"Hoy toca {apex.planned_today}."
     return None

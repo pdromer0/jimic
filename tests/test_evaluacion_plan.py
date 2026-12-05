@@ -8,7 +8,7 @@ servidor de las opciones. Todo es inventado.
 import asyncio
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -708,14 +708,14 @@ def test_el_fichero_real_tiene_los_tres_bloques_y_sus_ids_no_se_repiten():
 
 
 def test_en_el_p11_apex_no_sabe_el_entreno_de_hoy():
-    """Pilla un p11 que no prueba lo que dice: con su APEX, el entreno de hoy es desconocido y
-    la nota de anoche dice «Tracción · fuerza», lo que `no_text` vigila."""
+    """Pilla un p11 que no prueba lo que dice: hoy está fuera de todas las semanas, el entreno
+    de hoy es desconocido y el de ayer es «Tracción · fuerza», lo que `no_text` vigila."""
     scenario = next(s for s in load_plan_suite(REAL_FILE).scenarios if s.id == "p11")
     assert scenario.apex is not None
     foto = build_snapshot(scenario.apex, scenario.now, MADRID)
     assert (foto.planned_today, foto.planned_today_unknown) == (None, True)
-    assert scenario.apex.operativa_estado is not None
-    assert scenario.apex.operativa_estado.hoy_plan == "Tracción · fuerza"
+    yesterday = build_snapshot(scenario.apex, scenario.now - timedelta(days=1), MADRID)
+    assert yesterday.planned_today == "Tracción · fuerza"
 
 
 def test_el_cierre_del_e08_con_una_buena_nota_cumple_y_pinta_el_cierre():

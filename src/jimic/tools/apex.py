@@ -1,32 +1,52 @@
 """The APEX reader: read-only by design (decision H1-10).
 
 `ApexReader` has one method, `read_today`, and no way to write: that is the guarantee, and a test
-checks it. `LocalApexReader` reads `apex_db.json` from a local path (task 2.2 adds the Drive
-one). It reads the whole file only when it changes (modification time and size), and it returns
-the small snapshot of the day, never the file.
+checks it. `LocalApexReader` reads the files of APEX's API (`api/v1`) from a local folder (task 2.2
+adds the Drive one) and returns the small snapshot of the day, never the files.
 
-When APEX cannot be read the snapshot says so with a code and the service goes on. The code is
-a type (`file_missing`, `invalid_json`, `invalid_format:meta`...), never part of the content; it
-goes to the log once, when APEX stops being available. A part of the file that breaks the
-contract is left out (fix #60): the snapshot stays available, says which part in
-`broken_parts`, and the log gets `invalid_format:<part>` once while that part stays broken.
+Each file is a part (`PARTS`) and is read on its own: a broken one leaves out only what depends on
+it. A file is read again only when its hash in the manifest, its modification time or its size
+change (Drive does not sync the files in order). APEX and Drive rewrite whole files, so a file can
+be caught half copied: if it had a good read, a failure uses that last good read, and only counts
+as broken (log and notice) when it lasts more than an hour since the first failure seen. Without a
+good read before, it is broken at once. `plan.json` half written by APEX (`error`, or a null
+`dia_hoy` while today is in one of its weeks) is one more failure, `in_progress`.
+
+The codes are `<kind>:<part>` (`file_missing:plan`, `invalid_json:objetivos`...), never part of
+the content. APEX is unavailable when none of `plan`, `ejecutado` and `objetivos` can be used; the
+code is that of the first of them, and it goes to the log once, when APEX stops being available.
 """
 
 import json
 import logging
 import os
 import stat
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from jimic.clock import Clock
-from jimic.tools.apex_schema import ApexData, ApexSnapshot, build_snapshot, parse_apex
+from jimic.tools.apex_schema import (
+    CORE,
+    PARTS,
+    ApexData,
+    ApexSnapshot,
+    Manifest,
+    Part,
+    PlanFile,
+    build_snapshot,
+    file_name,
+    parse_part,
+)
 
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = 10 * 1024 * 1024
-"""The real file is ~220 KB; a bigger one is not APEX's, and is not read."""
+"""Per file; a bigger one is not APEX's, and is not read."""
+TOLERANCE = timedelta(hours=1)
+"""How long a file that had a good read may fail before it counts as broken."""
 
 
 class ApexReader(Protocol):
@@ -45,20 +65,32 @@ class _Unreadable(Exception):
         self.code = code
 
 
-type _Result = tuple[ApexData, tuple[str, ...]] | str
-"""What the content gave: the data and its broken parts, or the code of the failure."""
+type _Key = tuple[str | None, int, int]
+"""The hash in the manifest, the modification time and the size of the file read."""
+
+
+@dataclass
+class _File:
+    """What the reader remembers of one file."""
+
+    cached: tuple[_Key, Part | str] | None = None
+    """The content of the last read: its model, or the code of what is wrong with it."""
+    good: Part | None = None
+    """The last good read, used while the file fails within the tolerance."""
+    failing_since: datetime | None = None
+    broken: bool = False
+    """Whether it counts as broken now (it was logged)."""
 
 
 class LocalApexReader:
-    """Reads `apex_db.json` from a local path. Opens it for reading only."""
+    """Reads the files of the API from a local folder. Opens them for reading only."""
 
-    def __init__(self, path: Path, clock: Clock, timezone: ZoneInfo) -> None:
-        self._path = path
+    def __init__(self, folder: Path, clock: Clock, timezone: ZoneInfo) -> None:
+        self._folder = folder
         self._clock = clock
         self._timezone = timezone
-        self._cached: tuple[tuple[int, int], _Result] | None = None
+        self._files = {part: _File() for part in PARTS}
         self._failing = False
-        self._broken: frozenset[str] = frozenset()
 
     def read_today(self) -> ApexSnapshot:
         snapshot = self._snapshot()
@@ -66,61 +98,99 @@ class LocalApexReader:
         if reason is not None and not self._failing:
             logger.warning("APEX unavailable (%s)", reason)
         self._failing = reason is not None
-        broken = frozenset(snapshot.broken_parts)
-        for part in sorted(broken - self._broken):
-            logger.warning("APEX part unavailable (invalid_format:%s)", part)
-        self._broken = broken
         return snapshot
 
     def _snapshot(self) -> ApexSnapshot:
         try:
-            result = self._result()
-            if isinstance(result, str):
-                return ApexSnapshot.unavailable(result)
-            data, broken = result
-            return build_snapshot(data, self._clock.now(), self._timezone, broken)
-        except _Unreadable as error:
-            return ApexSnapshot.unavailable(error.code)
+            return self._build()
         except Exception as error:  # a bug here must not take the service down
             return ApexSnapshot.unavailable(f"unexpected:{type(error).__name__}")
 
-    def _result(self) -> _Result:
-        key = self._key(self._stat())
-        if self._cached is not None and self._cached[0] == key:
-            return self._cached[1]
+    def _build(self) -> ApexSnapshot:
+        now = self._clock.now()
+        today = now.astimezone(self._timezone).date()
+        used: dict[str, Part | None] = {}
+        codes: dict[str, str] = {}
+        manifest: Manifest | None = None
+        for part in PARTS:
+            sha = manifest.sha256(part) if manifest is not None else None
+            result = self._result(part, sha)
+            if isinstance(result, PlanFile) and result.in_progress(today):
+                result = "in_progress"
+            value, code = self._settle(part, result, now)
+            used[part] = value
+            if code is not None:
+                codes[part] = code
+            if isinstance(value, Manifest):
+                manifest = value
+        if all(used[part] is None for part in CORE):
+            return ApexSnapshot.unavailable(next(codes[part] for part in CORE))
+        broken = tuple(part for part in PARTS if part in codes)
+        for part in PARTS:
+            state = self._files[part]
+            if part in codes and not state.broken:
+                logger.warning("APEX part unavailable (%s)", codes[part])
+            state.broken = part in codes
+        data = ApexData.model_validate(used)
+        return build_snapshot(data, now, self._timezone, broken)
+
+    def _settle(
+        self, part: str, result: Part | str, now: datetime
+    ) -> tuple[Part | None, str | None]:
+        """What to use of `part` and, if it counts as broken, its code (the tolerance)."""
+        state = self._files[part]
+        if not isinstance(result, str):
+            state.good, state.failing_since = result, None
+            return result, None
+        if state.failing_since is None:
+            state.failing_since = now
+        if state.good is None or now - state.failing_since > TOLERANCE:
+            return state.good, f"{result}:{part}"
+        return state.good, None
+
+    def _result(self, part: str, sha: str | None) -> Part | str:
+        """The content of the file of `part` (cached by `_Key`), or the code of its failure."""
+        state = self._files[part]
+        path = self._folder / file_name(part)
         try:
-            with self._path.open("rb") as file:
-                key = self._key(os.fstat(file.fileno()))  # the key of what is read, not of before
-                raw = file.read(MAX_BYTES + 1)
-        except OSError:
-            raise _Unreadable("file_unreadable") from None
-        if len(raw) > MAX_BYTES:
-            raise _Unreadable("file_too_large")
-        result = self._parse(raw)
-        self._cached = (key, result)
+            key = self._key(self._stat(path), sha)
+            if state.cached is not None and state.cached[0] == key:
+                return state.cached[1]
+            try:
+                with path.open("rb") as file:
+                    key = self._key(os.fstat(file.fileno()), sha)  # of what is read, not before
+                    raw = file.read(MAX_BYTES + 1)
+            except OSError:
+                raise _Unreadable("file_unreadable") from None
+            if len(raw) > MAX_BYTES:
+                raise _Unreadable("file_too_large")
+        except _Unreadable as error:
+            return error.code
+        result = self._parse(part, raw)
+        state.cached = (key, result)
         return result
 
-    def _stat(self) -> os.stat_result:
+    @staticmethod
+    def _stat(path: Path) -> os.stat_result:
         try:
-            return self._path.stat()
+            return path.stat()
         except FileNotFoundError:
             raise _Unreadable("file_missing") from None
         except OSError:
             raise _Unreadable("file_unreadable") from None
 
     @staticmethod
-    def _key(info: os.stat_result) -> tuple[int, int]:
+    def _key(info: os.stat_result, sha: str | None) -> _Key:
         if not stat.S_ISREG(info.st_mode):
             raise _Unreadable("file_unreadable")  # a folder, or a pipe that would block
         if info.st_size > MAX_BYTES:
             raise _Unreadable("file_too_large")
-        return info.st_mtime_ns, info.st_size
+        return sha, info.st_mtime_ns, info.st_size
 
     @staticmethod
-    def _parse(raw: bytes) -> _Result:
+    def _parse(part: str, raw: bytes) -> Part | str:
         try:
             document = json.loads(raw)
         except ValueError, RecursionError:  # bad JSON, bad UTF-8 or nested too deep
             return "invalid_json"
-        # The codes name only parts we know, never Pedro's own keys or values.
-        return parse_apex(document)
+        return parse_part(part, document)

@@ -36,7 +36,14 @@ from zoneinfo import ZoneInfo
 from jimic.agent.conversation import Conversation
 from jimic.channel.message import InteractiveMessage
 from jimic.clock import Clock, local_day_bounds
-from jimic.close.day import CloseView, KeyDone, close_view, morning_after, tomorrow_line
+from jimic.close.day import (
+    CloseView,
+    KeyDone,
+    close_view,
+    morning_after,
+    tomorrow_line,
+    tomorrow_training,
+)
 from jimic.close.message import CLOSE_KIND, CloseContent, cut_note, paint, provisional
 from jimic.heartbeat.beat import log_handover
 from jimic.heartbeat.key_tasks import KeyTaskStatus
@@ -238,7 +245,7 @@ class DayCloseRunner:
         agent_text = None
         code = "fixed:no_agent"
         if use_agent:
-            training = apex.planned_tomorrow if apex.available else None
+            training = tomorrow_training(apex)
             summary = _summary(view, plan, states, training)
             turn = await self._conversation.run_note(CLOSE_NOTE.format(summary=summary), "close")
             if turn is not None and turn.code == "ok":

@@ -5,7 +5,7 @@ of an invented Pedro: the time, the personal files (`rutina.md`, `objetivos.md`,
 `preferencias.md`, `intenciones.yaml`; `limites.yaml` is the template), the events, the open
 tasks, APEX and the memory changes already saved. Each scenario says only what changes, over the
 base day or over an earlier scenario (`like`, as in `evals/latido.yaml`): a list given replaces
-the whole list, a file given replaces that file, and a section of APEX replaces that section.
+the whole list, a file given replaces that file, and so does a file of APEX's API (`plan`...).
 
 A scenario may have messages of Pedro **before** the plan (`before`, in the same session, as he
 wrote them that morning) and **after** it (`after`): `checks` grade the run of the plan and

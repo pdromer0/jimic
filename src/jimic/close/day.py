@@ -34,6 +34,8 @@ NO_DURATION = timedelta(minutes=15)
 FREE_DAY = "calendario libre"
 CALENDAR_DOWN = "no puedo leer el calendario"
 NO_TRAINING = "sin entreno previsto"
+PROVISIONAL = "(semana sin cerrar)"
+"""Tomorrow is in a filler week of APEX (AP-2): expected, not closed."""
 TOMORROW_TITLE = 40
 """Characters of the event in «🔮 Mañana»: the line stays one line."""
 
@@ -199,13 +201,31 @@ def _first_event(calendar: CalendarDay, tomorrow: date, timezone: ZoneInfo) -> s
     return FREE_DAY
 
 
+def tomorrow_training(apex: ApexSnapshot) -> str | None:
+    """Tomorrow's workout for the agent's close note (AP-4, like the plan and the conversation):
+    `Pierna · fuerza, previsto (semana sin cerrar) (fuerza; foco: …; Bloque A: …)`. `None` when
+    there is no workout tomorrow or it is not known."""
+    if not apex.available or apex.planned_tomorrow_unknown or not apex.planned_tomorrow:
+        return None
+    text = apex.planned_tomorrow
+    if apex.planned_tomorrow_provisional:
+        text += f", previsto {PROVISIONAL}"
+    if apex.planned_tomorrow_detail is not None:
+        text += f" ({apex.planned_tomorrow_detail.to_text()})"
+    return text
+
+
 def tomorrow_line(
     calendar: CalendarDay, apex: ApexSnapshot, tomorrow: date, timezone: ZoneInfo
 ) -> str:
     """`🔮 Mañana: 9:00 Dentista · 🏋️ Pierna · fuerza`, in one line."""
     parts = [_first_event(calendar, tomorrow, timezone)]
-    # Without the weekly structure tomorrow's workout is unknown: «sin entreno» would be false.
+    # Outside every week of the plan tomorrow's workout is unknown: «sin entreno» would be false.
     if apex.available and not apex.planned_tomorrow_unknown:
         planned = apex.planned_tomorrow
-        parts.append(f"🏋️ {clip(planned, TOMORROW_TITLE) if planned else NO_TRAINING}")
+        if apex.planned_tomorrow_provisional:
+            what = clip(planned, TOMORROW_TITLE) if planned else "sin entreno"
+            parts.append(f"🏋️ previsto: {what} {PROVISIONAL}")
+        else:
+            parts.append(f"🏋️ {clip(planned, TOMORROW_TITLE) if planned else NO_TRAINING}")
     return f"🔮 Mañana: {' · '.join(parts)}"

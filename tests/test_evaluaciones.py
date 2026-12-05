@@ -166,9 +166,9 @@ def test_la_base_marca_el_gimnasio_como_entreno_y_apex_lo_da_por_hecho(tmp_path,
     """Con el entreno de hoy en APEX, el estado lo dice (decisión de Pedro, `training`). Desde la
     1.15-b, l12 lo dice también con `completed_today`, que va antes: aquí, sin él."""
     apex = (
-        "    tasks: []\n    apex:\n      entrenamientos:\n"
-        '        - {id: inventado-2, fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave,\n'
-        "           duracion_min: 75.0, fuente: inventada, ejercicios: []}\n"
+        "    tasks: []\n    apex:\n      ejecutado:\n        sesiones:\n"
+        '          - {fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave,\n'
+        "             duracion_min: 75.0, fuente: inventada}\n"
     )
     assert key_state(tmp_path, apex).done_by == "apex"
     assert build_state(suite, by_id(suite, "l08")).key_tasks["insistir_gimnasio"].done_by is None

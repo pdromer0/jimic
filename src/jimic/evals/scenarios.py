@@ -2,8 +2,9 @@
 
 The file has a **base day** and the scenarios. Each scenario says only what changes over the base
 day, or over an earlier scenario (`like`): a change replaces the whole list (events, tasks, sent
-messages, what waits) or the whole section of APEX (`meta`, `plan`, `entrenamientos`...). `like`
-inherits only the state, never `now`, `expected`, `why`, `pending` or `origin`.
+messages, what waits) or a whole file of APEX's API (`manifiesto`, `plan`, `ejecutado`,
+`objetivos`, `biometria`). `like` inherits only the state, never `now`, `expected`, `why`,
+`pending` or `origin`.
 
 Each scenario becomes a `DayState` through the same `build_day_state` the heartbeat uses: the
 sent messages and the marks of the key tasks go to a temporary SQLite in memory (one message per
@@ -115,7 +116,7 @@ class _State(_Input):
     events: list[EventIn] | None = None
     tasks: list[TaskIn] | None = None
     apex: dict[str, Any] | None = None
-    """Sections of `apex_db.json`: each one given replaces the base day's."""
+    """Files of APEX's API (`plan`...): each one given replaces the base day's."""
     sent_today: list[SentIn] | None = None
     waiting: list[str] | None = None
     unavailable: dict[Source, str] | None = None
@@ -159,7 +160,7 @@ class BaseDay(_Input):
     events: list[EventIn] = []
     tasks: list[TaskIn] = []
     apex: dict[str, Any]
-    """As `apex_db.json`."""
+    """The files of APEX's API, by part (`ApexData`)."""
     sent_today: list[SentIn] = []
     waiting: list[str] = []
     completed_today: list[CompletedIn] = []

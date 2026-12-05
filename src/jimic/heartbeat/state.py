@@ -31,7 +31,7 @@ from jimic.heartbeat.limits import Quota, WaitingNotices, applies_on, cap_per_da
 from jimic.memory.key_marks import DayMarks
 from jimic.memory.notices import SentToday
 from jimic.memory.schemas import Intentions, KeyTask, Limits
-from jimic.tools.apex_schema import ApexSnapshot
+from jimic.tools.apex_schema import AGENT_ONLY, ApexSnapshot
 from jimic.tools.calendar import CalendarDay
 from jimic.tools.todoist import TaskList
 
@@ -123,7 +123,10 @@ class DayState(BaseModel):
             ]
         if self.apex.available:
             document["apex"] = self.apex.model_dump(
-                mode="json", exclude_none=True, exclude=AVAILABILITY
+                # Haiku sees the title and the provisional mark, not the detail (AP-4).
+                mode="json",
+                exclude_none=True,
+                exclude=AVAILABILITY | AGENT_ONLY,
             )
         document |= {
             "sent_today": [entry.model_dump() for entry in self.sent_today],

@@ -53,7 +53,7 @@ def test_en_prod_se_construyen_las_tres(monkeypatch):
 def test_apex_se_lee_de_la_ruta_de_la_configuracion(monkeypatch):
     """La ruta inventada no existe: el lector lo dice con su código, sin romper nada."""
     sources, _ = open_and_look(settings_for("prod", monkeypatch), FakeTodoistApi())
-    assert sources.apex.read_today().unavailable_reason == "file_missing"
+    assert sources.apex.read_today().unavailable_reason == "file_missing:plan"
 
 
 def test_al_salir_se_cierra_todoist(monkeypatch):
