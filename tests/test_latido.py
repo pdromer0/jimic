@@ -477,7 +477,7 @@ def test_una_parte_rota_de_apex_no_tapa_una_fuente_que_cae_despues(conn):
     desde el primer latido, la caída del calendario de las 12:00 también avisa. Y varias partes
     van en un solo aviso."""
     apex = invented_snapshot().model_copy(
-        update={"broken_parts": ("meta", "biometricos", "operativa_estado")}
+        update={"broken_parts": ("manifiesto", "ejecutado", "biometria")}
     )
     calendar = CountingCalendar()
     world = World(conn, calendar=calendar, apex=apex)
@@ -485,8 +485,8 @@ def test_una_parte_rota_de_apex_no_tapa_una_fuente_que_cae_despues(conn):
     calendar.day = CalendarDay.unavailable("auth")
     world.at("2030-01-07T12:00")
     assert world.sender.texts == [
-        "⚠️ No puedo leer unas partes de APEX: la fecha de sincronización, los biométricos y"
-        " la nota del entreno de hoy. Lo demás, sí.",
+        "⚠️ No puedo leer unas partes de APEX: la fecha de sincronización, los entrenamientos"
+        " hechos y los biométricos. Lo demás, sí.",
         "⚠️ Ahora mismo no puedo leer el calendario.\n"
         "Para volver a darle permiso: jimic google autorizar",
     ]

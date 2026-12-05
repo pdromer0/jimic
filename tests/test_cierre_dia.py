@@ -6,7 +6,7 @@ Datos del e08 inventado (`close_data.py`): un jueves a las 21:30.
 from datetime import date, datetime, timedelta
 
 import pytest
-from apex_data import invented_new, invented_snapshot
+from apex_data import invented_snapshot
 from close_data import (
     FRIDAY,
     OFFERS,
@@ -29,6 +29,7 @@ from jimic.close.day import (
     next_free,
     tomorrow_due,
     tomorrow_line,
+    tomorrow_training,
 )
 from jimic.tools.apex_schema import ApexSnapshot
 from jimic.tools.calendar import CalendarDay
@@ -210,7 +211,10 @@ def test_solo_con_eventos_de_dia_entero_sale_el_primero():
 
 def test_con_el_calendario_caido_lo_dice_y_sin_apex_solo_el_calendario():
     line = tomorrow_line(
-        CalendarDay.unavailable("timeout"), ApexSnapshot.unavailable("file_missing"), FRIDAY, MADRID
+        CalendarDay.unavailable("timeout"),
+        ApexSnapshot.unavailable("file_missing:plan"),
+        FRIDAY,
+        MADRID,
     )
     assert line == "🔮 Mañana: no puedo leer el calendario"
 
@@ -220,12 +224,46 @@ def test_sin_entreno_previsto_lo_dice():
     assert tomorrow_line(free_calendar(), apex, FRIDAY, MADRID).endswith("🏋️ sin entreno previsto")
 
 
-def test_sin_semana_tipo_la_linea_de_manana_no_lleva_entreno():
-    """Pilla «sin entreno previsto» cuando no se sabe (versión incorrecta 4): el formato de APEX
-    del 1-dic no trae la semana tipo."""
-    apex = invented_snapshot("2030-01-07 21:30", invented_new())
+def test_fuera_de_las_semanas_del_plan_la_linea_de_manana_no_lleva_entreno():
+    """Pilla «sin entreno previsto» cuando no se sabe: el domingo 20, el lunes 21 no está en
+    ninguna semana publicada."""
+    apex = invented_snapshot("2030-01-20 21:30")
     assert apex.planned_tomorrow_unknown
     assert tomorrow_line(free_calendar(), apex, FRIDAY, MADRID) == "🔮 Mañana: calendario libre"
+
+
+@pytest.mark.parametrize(
+    ("now", "training"),
+    [
+        ("2030-01-13 21:30", "🏋️ previsto: Empuje · fuerza (semana sin cerrar)"),
+        ("2030-01-15 21:30", "🏋️ previsto: sin entreno (semana sin cerrar)"),  # falta el 16
+        ("2030-01-11 21:30", "🏋️ sin entreno previsto"),  # falta el sábado 12, semana cerrada
+        ("2030-01-07 21:30", "🏋️ Movilidad"),
+    ],
+)
+def test_la_linea_de_manana_dice_previsto_en_una_semana_sin_cerrar(now, training):
+    """Pilla no mirar `plantilla` (versión 2, AP-2), también con «sin entreno»."""
+    line = tomorrow_line(free_calendar(), invented_snapshot(now), FRIDAY, MADRID)
+    assert line == f"🔮 Mañana: calendario libre · {training}"
+
+
+@pytest.mark.parametrize(
+    ("now", "text"),
+    [
+        (
+            "2030-01-06 21:30",
+            "Empuje · fuerza (fuerza; foco: Empuje horizontal; Bloque A: Press inventado,"
+            " Fondos inventados; Bloque B: Elevaciones inventadas)",
+        ),
+        ("2030-01-13 21:30", "Empuje · fuerza, previsto (semana sin cerrar) (fuerza)"),
+        ("2030-01-11 21:30", None),  # sin entreno el sábado 12
+        ("2030-01-20 21:30", None),  # desconocido
+    ],
+)
+def test_el_agente_del_cierre_recibe_el_detalle_del_entreno_de_manana(now, text):
+    """AP-4 también en el cierre: título, fuerza, provisional, foco y ejercicios por bloque."""
+    assert tomorrow_training(invented_snapshot(now)) == text
+    assert tomorrow_training(ApexSnapshot.unavailable("file_missing:plan")) is None
 
 
 def test_un_titulo_largo_no_rompe_la_linea():

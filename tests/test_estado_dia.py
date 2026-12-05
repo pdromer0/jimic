@@ -82,12 +82,31 @@ def test_con_todo_disponible_el_json_lleva_cada_parte(conn):
     assert document["waiting"] == []
 
 
+def test_haiku_solo_ve_el_titulo_y_la_marca_provisional_del_entreno(conn):
+    """Pilla el detalle del entreno en el JSON del latido (versión 4, AP-4): ni el foco, ni los
+    ejercicios, ni si es de fuerza; el agente sí los ve (`test_herramientas_agente`)."""
+    closed = json.loads(state(conn).to_json())["apex"]
+    assert closed["planned_today"] == "Empuje · fuerza"
+    assert "planned_today_provisional" not in closed
+    provisional = invented_snapshot("2030-01-14 10:15")
+    filler = json.loads(state(conn, apex=provisional).to_json())["apex"]
+    assert (filler["planned_today"], filler["planned_today_provisional"]) == (
+        "Empuje · fuerza",
+        True,
+    )
+    for document in (closed, filler):
+        assert "planned_today_detail" not in document
+        text = json.dumps(document, ensure_ascii=False)
+        for word in ("Empuje horizontal", "Bloque A", "Press inventado", "strength"):
+            assert word not in text
+
+
 @pytest.mark.parametrize(
     ("source", "kwargs", "data_key"),
     [
         ("calendar", {"calendar": CalendarDay.unavailable("auth")}, "events"),
         ("tasks", {"tasks": TaskList.unavailable("timeout")}, "tasks"),
-        ("apex", {"apex": ApexSnapshot.unavailable("file_missing")}, "apex"),
+        ("apex", {"apex": ApexSnapshot.unavailable("file_missing:plan")}, "apex"),
     ],
 )
 def test_una_fuente_caida_lleva_su_codigo_y_no_inventa_listas_vacias(

@@ -112,7 +112,7 @@ def apex_e08() -> ApexSnapshot:
         available=True,
         planned_today="Pierna · fuerza",
         planned_tomorrow="Pierna · fuerza",
-        today_workout=TodayWorkout.NOT_RECORDED,
+        today_workout=TodayWorkout.PENDING_SYNC,
     )
 
 

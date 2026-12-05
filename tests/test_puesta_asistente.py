@@ -441,8 +441,9 @@ def test_no_sale_en_el_latido_ni_gasta_cupo(conn, tmp_path):
         "## Entrenamiento\n\nMeta: ganar fuerza\nPrioridad: alta\n\n- [medible] Subir la fuerza",
         "## Entrenamiento\n\nMeta: ganar fuerza\nPrioridad: alta\n\n- [declarado] subir  LA fuerza",
         "## Entrenamiento\n\nMeta: moverse más\nPrioridad: alta\n",
+        "## Entrenamiento\n\nMeta: ganar fuerza\nPrioridad: alta\n\n- Ganar fuerza en las básicas",
     ],
-    ids=["la-descripcion-exacta", "con-mayusculas-y-espacios", "en-la-meta"],
+    ids=["el-nombre-exacto", "con-mayusculas-y-espacios", "en-la-meta", "la-descripcion"],
 )
 def test_ninguna_propuesta_copia_a_objetivos_los_de_apex(conn, tmp_path, after):
     change = {

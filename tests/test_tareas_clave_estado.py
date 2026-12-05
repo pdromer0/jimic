@@ -88,7 +88,7 @@ def tasks(*items: TodoistTask) -> TaskList:
 
 def trained(yes: bool = True) -> ApexSnapshot:
     snapshot = invented_snapshot("2030-01-10 09:00")
-    workout = TodayWorkout.TRAINED if yes else TodayWorkout.NOT_RECORDED
+    workout = TodayWorkout.TRAINED if yes else TodayWorkout.PENDING_SYNC
     return snapshot.model_copy(update={"today_workout": workout})
 
 

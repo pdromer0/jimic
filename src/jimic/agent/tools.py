@@ -469,7 +469,8 @@ def build_tools(ctx: ToolContext) -> list[SdkMcpTool[Any]]:
         if not snapshot.available:
             logger.info("apex copy check skipped (%s)", snapshot.unavailable_reason)
             return False
-        return copied_goal(before, after, [goal.description for goal in snapshot.goals])
+        texts = [text for goal in snapshot.goals for text in (goal.name, goal.description)]
+        return copied_goal(before, after, texts)
 
     async def propose_change(args: dict[str, Any]) -> Result:
         change = _validated(MemoryChange, args)

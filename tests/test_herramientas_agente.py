@@ -104,6 +104,20 @@ def test_leer_apex_no_marca_la_sesion(conn, config_dir):
     assert not read_external(conn, context(conn, config_dir).day)
 
 
+def test_el_agente_ve_el_detalle_del_entreno_de_hoy(conn, config_dir):
+    """AP-4: Sonnet ve el título, si es de fuerza, el foco y los ejercicios por bloque (el latido
+    no: `test_estado_dia`). Nunca la ficha técnica ni la prescripción."""
+    text, _ = call(conn, config_dir, "read_apex_today", {})
+    detail = json.loads(text)["planned_today_detail"]
+    assert detail["strength"] is True
+    assert detail["focus"] == "Empuje horizontal"
+    assert detail["blocks"][0] == {
+        "name": "Bloque A",
+        "exercises": ["Press inventado", "Fondos inventados"],
+    }
+    assert "zq1" not in text and "prescripcion" not in text
+
+
 def test_read_calendar_lee_el_dia_que_se_pide(conn, config_dir):
     srcs = agent_sources()
     call(conn, config_dir, "read_calendar", {"day": "2030-01-09"}, srcs=srcs)
