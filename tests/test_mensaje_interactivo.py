@@ -220,6 +220,7 @@ def test_el_titulo_y_los_resultados_salen_escapados():
         ("p. ej. 1.5 y jimic.log", "p. ej. 1.5 y jimic.log"),
         ("ideas.mdx y ideas.md.bak", "ideas.mdx y ideas.md.bak"),
         ("x.ideas.md y https://x.md", "x.ideas.md y https://x.md"),
+        ("info@empresa.md", "info@empresa.md"),  # el dominio de un correo, no un fichero
         ("ideas.m…", "ideas.m…"),  # un título que `fit_titles` acortó
         ("a" * 101 + ".md", "a" * 101 + ".md"),  # demasiado largo para ser un nombre
         ("", ""),

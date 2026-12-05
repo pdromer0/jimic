@@ -60,8 +60,9 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Short = Annotated[str, StringConstraints(min_length=1, max_length=MAX_RESULT_CHARS)]
 
-FILE_NAME = re.compile(r"(?<![\w./:-])[\w-][\w/-]{0,99}\.(?:md|yaml)(?![\w/-]|\.\w)")
-"""A personal file name (`ideas.md`, `memoria/rutina.md`, `limites.yaml`) in escaped text.
+FILE_NAME = re.compile(r"(?<![\w./:@-])[\w-][\w/-]{0,99}\.(?:md|yaml)(?![\w/-]|\.\w)")
+"""A personal file name (`ideas.md`, `memoria/rutina.md`, `limites.yaml`) in escaped text;
+never the domain of an address (`x@empresa.md`).
 
 At most 100 characters before the extension, so a name in `<code>` always fits in a message."""
 ATOM = re.compile(r"<code>[^<]*</code>|&(?:amp|lt|gt);|.", re.DOTALL)
