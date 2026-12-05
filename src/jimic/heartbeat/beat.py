@@ -41,6 +41,16 @@ logger = logging.getLogger(__name__)
 
 INTERVAL = timedelta(minutes=15)
 SOURCE_NAMES = {"calendar": "el calendario", "tasks": "las tareas de Todoist", "apex": "APEX"}
+APEX_PART = "apex_part"
+"""The prefix of a part of APEX that cannot be read, in the detail of `source_down` (fix #60)."""
+APEX_PART_NAMES = {
+    "meta": "la fecha de sincronización",
+    "plan": "el plan",
+    "entrenamientos": "los entrenamientos",
+    "objetivos": "los objetivos",
+    "biometricos": "los biométricos",
+    "operativa_estado": "la nota del entreno de hoy",
+}
 HINTS = {"calendar:auth": "Para volver a darle permiso: jimic google autorizar"}
 """The command to run when a source needs Pedro (pending of task 1.5)."""
 MEANWHILE = "Mientras tanto, tus avisos salen a su hora por defecto con un texto sencillo."
@@ -248,6 +258,7 @@ class Heartbeat:
                 for name, source in result.state.sources().items()
                 if not source["available"]
             ]
+            down += [f"{APEX_PART}:{part}" for part in result.state.apex.broken_parts]
             if down:
                 system_notices.detect(self._conn, "source_down", day, now, ",".join(down))
 
@@ -331,10 +342,16 @@ class Heartbeat:
             return CONFIG_INVALID_TEXT.format(files=_files(notice.detail))
         if notice.kind == "memory_clipped":
             return MEMORY_CLIPPED_TEXT.format(files=_files(notice.detail))
-        parts = [entry.split(":", 1)[0] for entry in notice.detail.split(",")]
-        names = [SOURCE_NAMES.get(part, part) for part in parts]
-        lines = [f"⚠️ Ahora mismo no puedo leer {' ni '.join(names)}."]
-        lines += [hint for code, hint in HINTS.items() if code in notice.detail.split(",")]
+        entries = notice.detail.split(",")
+        sources = [kind for kind, _, _ in (e.partition(":") for e in entries) if kind != APEX_PART]
+        parts = [code for kind, _, code in (e.partition(":") for e in entries) if kind == APEX_PART]
+        lines = []
+        if sources:
+            names = [SOURCE_NAMES.get(source, source) for source in sources]
+            lines.append(f"⚠️ Ahora mismo no puedo leer {' ni '.join(names)}.")
+        if parts:
+            lines.append(_apex_parts_text(parts))
+        lines += [hint for code, hint in HINTS.items() if code in entries]
         return "\n".join(lines)
 
     async def _send_system_notices(self) -> None:
@@ -350,3 +367,11 @@ class Heartbeat:
                 continue  # it stays waiting for the next heartbeat
             system_notices.mark_sent(self._conn, notice.id, self._clock.now())
             logger.info("system notice sent (%s)", notice.kind)
+
+
+def _apex_parts_text(parts: list[str]) -> str:
+    """«⚠️ No puedo leer una parte de APEX: los objetivos. Lo demás, sí.» (decision 161)."""
+    names = [APEX_PART_NAMES.get(part, part) for part in parts]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+    some = "una parte" if len(names) == 1 else "unas partes"
+    return f"⚠️ No puedo leer {some} de APEX: {listed}. Lo demás, sí."
