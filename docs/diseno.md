@@ -842,63 +842,67 @@ las dos: el fichero dice cómo están las cosas ahora; `changes`, cómo se lleg�
 | --- | --- | --- | --- |
 | Todoist | Tareas, hábitos recurrentes, tareas clave | API, con herramientas propias (decisión 16) | H1 |
 | Google Calendar | Agenda | API, solo lectura (decisión 16) | H1 |
-| APEX (`apex_db.json`) | Entreno previsto y hecho; objetivos de entrenamiento (enlazados) | Lector propio (decisión 18) | H1 |
+| APEX (API `api/v1`) | Entreno previsto y hecho; objetivos de entrenamiento (enlazados) | Lector propio de su API de solo lectura (decisiones 18 y 162) | H1 |
 | Hevy | «¿Hay entreno hoy?» al momento | API (requiere Hevy Pro), tras rotar las claves (decisión 17) | H1 si están rotadas; si no, después |
 | Nutri (`nutri_db.json`) | Menú y adherencia | Mismo patrón de lector que APEX | + |
 | HealthAutoExport | Apple Health | Por decidir | + |
 | Gmail | Correo | API; permisos mínimos | + |
 | Apps de empleo y ocio | Ofertas, conciertos | Cuando estén listas para consumirse (P-11, P-18) | + |
 
-**APEX** (decisión 18):
+**APEX** (decisión 18; desde el issue #62, la API de solo lectura, decisión 162):
 
-- Se lee **por el ID fijo del fichero**, anotado en la configuración, nunca buscando por nombre: el
-  16-nov-2026 había al menos siete ficheros `apex_db.json` en el Drive de Pedro (copias y
-  versiones anteriores).
-- **Un lector con dos implementaciones** detrás de la misma interfaz: el fichero local
-  sincronizado, en desarrollo, y la API de Drive con el permiso `drive.file`, en el VPS (decisión
-  29, sección 9.3). Los tests usan una tercera implementación con datos fijos.
-- **Contrato** (tarea 1.6; por partes desde el fix #60, decisión 161): el lector valida solo los
-  campos que usa y el resto del fichero se ignora. Cada parte (`meta`, `plan`, `entrenamientos`,
-  `objetivos`, `biometricos` y `operativa_estado`) se valida por separado: un campo usado con
-  otro tipo, o una parte obligatoria ausente, rompe **esa parte**, y solo se vacía lo que depende
-  de ella; uno que JimiC no lee puede cambiar sin romper nada. En desarrollo se lee por la ruta
-  local `RUTA_APEX`. APEX cambió de formato el 1-dic-2026 y JimiC lee los dos.
+- APEX publica en `Compartido/api/v1/` una **API de solo lectura y versionada**, con contrato:
+  dentro de `v1` solo se añaden campos (nunca se quita ni se cambia el tipo o el significado de
+  uno); un cambio incompatible crea `v2`, que convive con `v1` durante una ventana; cada cambio se
+  comunica. El contrato pide leer **solo la API**, no los ficheros internos (`apex_db.json`).
+  Seis ficheros: `manifiesto.json`, `plan.json`, `ejecutado.json`, `objetivos.json`,
+  `biometria.json` y `nutricion.json` (este, en el H3). El contrato con los valores reales no se
+  copia al repositorio: aquí, solo la forma, con datos inventados.
+- **Un lector con dos implementaciones** detrás de la misma interfaz: la carpeta local
+  sincronizada (`RUTA_APEX_API`, la carpeta `api/v1`), en desarrollo, y en el VPS los seis
+  ficheros localizados por ruta con la API de Drive y su `modifiedTime` para la caché (tarea 2.2,
+  AP-7; antes, un fichero por ID con `drive.file`). Los tests usan una tercera implementación con
+  datos fijos.
+- **Contrato** (por ficheros desde el #62): el lector valida solo los campos que usa y el resto se
+  ignora, también las claves que empiezan por `_` (notas, no datos), los tipos de día, las series
+  y los campos nuevos. Cada fichero es una **parte** (`manifiesto`, `plan`, `ejecutado`,
+  `objetivos`, `biometria`): un campo usado con otro tipo, o un fichero ausente, rompe **esa
+  parte**, y solo se vacía lo que depende de ella.
 
-  | Dato | Dónde está en `apex_db.json` |
+  | Dato | Dónde está en la API |
   | --- | --- |
-  | Bloque del plan | `plan.inicio`–`plan.fin` (`AAAA-MM-DD`, ambos incluidos); fuera del bloque, «sin plan». `plan` es obligatorio |
-  | Entreno previsto hoy | Por este orden: `plan.estructura_semanal["0"…"6"]` (formato anterior al 1-dic-2026; `"0"` es el lunes, `date.weekday()`; sin la clave del día, «sin plan»); si no está, `operativa_estado.hoy_plan` (`null`: día sin sesión, «sin plan»), solo si `operativa_estado.ayer.fecha` + 1 día es hoy en la zona de la configuración; si no, «desconocido» (`planned_today_unknown`, lo único nuevo que ve el modelo), que no es «sin plan». `operativa_estado` es opcional |
-  | Entreno previsto mañana | Solo `plan.estructura_semanal`; sin ella, desconocido y «🔮 Mañana» no lleva 🏋️. Ninguna otra parte del formato nuevo lo da (`horizonte` no tiene la semana; `operativa.senales` va por sesión, sin día) |
-  | Entrenos | `entrenamientos[]`: `fecha` (`AAAA-MM-DD`), `tipo`, `nombre`, `duracion_min` (número) |
-  | Objetivos | `objetivos[]`: `id`, `desc`, `meta`, `prioridad` (entero), `estado`, `progreso_pct` (opcional). Cuentan los de `estado` «en curso» |
-  | Biométricos | `biometricos.<serie>[]`: `fecha`, `valor` (número); opcional, y las series no tienen por qué estar al día |
-  | Frescura | `meta.ultima_actualizacion`: `AAAA-MM-DD HH:MM:SS` sin zona, que se lee en la zona de la configuración |
+  | Frescura | `manifiesto.generado`: fecha y hora ISO local sin zona (`AAAA-MM-DDTHH:MM:SS`), que se lee en la zona de la configuración. `manifiesto.ficheros.<fichero>.sha256`, para la caché |
+  | Entreno de un día | `plan.semanas[]` (`desde`, `hasta`, `plantilla`, `dias[]`): la semana con `desde ≤ día ≤ hasta` (la primera, si se solaparan) y su primer día con esa `fecha` (`titulo`; `es_fuerza`, `foco` y `bloques[].ejercicios[].nombre`, opcionales). En una semana `plantilla` (de relleno, sin cerrar) es **previsto**, también el «sin entreno»; en la semana sin el día, sin entreno; fuera de todas las semanas, **desconocido** (el bloque siguiente no se ha publicado). Nunca `dia_hoy` ni semanas contadas desde el inicio: las semanas se anclan al lunes y la primera y la última pueden ser cortas |
+  | Lectura a medias | `plan.error` no nulo, o `plan.dia_hoy` nulo con hoy dentro de una semana del fichero (contradicción interna). Con hoy fuera de todas las semanas, `dia_hoy` nulo es lo normal |
+  | Lo hecho | `ejecutado.sesiones[]`: `fecha`, `tipo`, `nombre`, `duracion_min` (número); ya deduplicado (Hevy y el reloj) |
+  | Objetivos | `objetivos.objetivos[]`: `id`, `nombre`, `descripcion`, `meta`, `prioridad` (entero), `estado`. Cuentan los de `estado` «en curso». `progreso_pct` (fórmula no estable) y `veto` se ignoran |
+  | Biométricos | `biometria.series.<serie>[]`: `fecha`, `valor` (número); `fuente` se ignora |
 
-  `actividad_diaria` (pasos…) queda fuera; se decide en la 1.14.
-- **La foto del día.** El fichero (~220 KB y creciendo) se lee entero solo cuando cambian su fecha
-  de modificación o su tamaño; al modelo llega una foto pequeña (unos 600 bytes con los datos
-  fijos de los tests y unos 2,5 KB con los reales): el entreno previsto hoy; el de hoy en tres estados (`trained`,
-  `not_recorded` y `unknown`, este último si la última sincronización es anterior al inicio del
-  día); los entrenos de los últimos 7 días (hoy y los 6 anteriores); los objetivos en curso por
-  `prioridad` (1 es la más alta); de cada serie biométrica, el último valor con su fecha y la
-  media de las lecturas de los últimos 7 días; y la hora de la última sincronización.
-- **Si falla** (fichero ausente o ilegible, de más de 10 MiB, JSON roto, o ninguna parte con datos
-  legible): la foto dice «APEX no disponible» con un código (`file_missing`, `file_unreadable`,
-  `file_too_large`, `invalid_json`, `invalid_format:<sección>`), solo el tipo y nunca el contenido;
-  JimiC sigue sin ese dato y lo avisa **una vez** en el log, y otra si se recupera y vuelve a
-  fallar, y por Telegram con el aviso de fuente caída (1.8).
-- **Si falla una parte** (decisión 161): la foto sigue disponible y lo que depende de la parte
-  queda vacío o desconocido (sin `meta` o sin `entrenamientos`, el entreno hecho hoy es
-  `unknown`; sin `plan`, el entreno previsto sale de la nota o es desconocido). El log dice
-  `invalid_format:<parte>` una vez mientras siga rota, y el latido avisa una vez al día con texto
-  fijo y su propio tipo de aviso (`apex_part`): «⚠️ No puedo leer una parte de APEX: los
-  objetivos. Lo demás, sí.». Sin ninguna de `meta`, `plan`, `entrenamientos` u `objetivos`, APEX
-  no está disponible. No avisan la falta de
-  `estructura_semanal` ni una nota de otro día: son lo normal.
-- **Frescura:** `apex_db.json` solo cambia cuando Pedro sincroniza APEX (el 16-nov-2026, a las
-  8:17). Con el formato del 1-dic, si APEX solo se sincroniza por la noche, por la mañana el
-  entreno de hoy es desconocido. Por eso el entreno hecho se detecta por Todoist, el botón [Ya entrené] y, con las claves
-  rotadas, la API de Hevy (decisión 17).
+- **La foto del día.** Cada fichero se lee entero solo cuando cambian su `sha256` en el manifiesto,
+  su fecha de modificación o su tamaño (Drive no sincroniza en orden); al modelo llega una foto
+  pequeña: el entreno de hoy (título, marca **provisional** si es previsto, o desconocido); lo
+  hecho hoy en tres estados (`trained`, una sesión de hoy; `pending_sync`, sin ella, **nunca «no
+  entrenó»**: APEX se sincroniza por la noche; `unknown`, sin `ejecutado`); las sesiones de los
+  últimos 7 días; los objetivos en curso por `prioridad`; de cada serie biométrica, el último valor
+  y la media de los últimos 7 días; y la hora de `generado`. **Haiku** ve del entreno el título y la
+  marca provisional; **el agente** (plan, conversación y cierre) ve además si es de fuerza, el foco
+  y los nombres de los ejercicios por bloque (el de mañana, en el resumen del cierre). Nunca la
+  ficha técnica ni la prescripción; el detalle no va a logs ni a SQLite.
+- **Si falla un fichero:** con una lectura buena previa en esta ejecución, se usa la última buena y
+  solo cuenta como roto si el fallo dura **más de una hora** desde el primero visto (Drive reescribe
+  los ficheros enteros y se puede leer uno a medio copiar); se sigue usando la última buena también
+  después, porque las fechas mandan. Sin lectura buena previa, roto al momento. Códigos
+  `<tipo>:<parte>`: `file_missing`, `file_unreadable`, `file_too_large` (10 MiB por fichero),
+  `invalid_json`, `invalid_format` e `in_progress` (lectura a medias), nunca el contenido. Una parte
+  rota sale en el log una vez mientras lo siga, y el latido avisa una vez al día con su tipo de
+  aviso (`apex_part`): «⚠️ No puedo leer una parte de APEX: los objetivos. Lo demás, sí.».
+- **Si no queda nada:** sin ninguna lectura de `plan`, `ejecutado` ni `objetivos`, APEX no está
+  disponible con el código del primero roto en ese orden (una carpeta mal configurada da
+  `file_missing:plan`); el log lo dice una vez y el latido, con el aviso de fuente caída.
+- **Frescura:** APEX genera la API cuando se sincroniza (en la práctica, por la noche: Hevy a las
+  22:00 y el sync a las 22:14). Como el plan va por fechas, el entreno de hoy se sabe desde la
+  noche anterior; lo **hecho** hoy, no: durante el día se sabe por Todoist, el botón [Ya entrené]
+  y, con las claves rotadas, la API de Hevy (decisión 17).
 
 ### 7.2 Ficheros personales
 
@@ -1057,7 +1061,7 @@ Verificado el 16-nov-2026 (anexo B).
 | Anthropic, planes de consumo | — | Con la mejora de modelos activada: entrenamiento y 5 años; desactivada: 30 días | JimiC no lo usa. Pedro revisa ese ajuste en su uso de Cowork, donde ya maneja datos de salud |
 | **Motor del Agent SDK, en local** | Las sesiones del agente | Claude Code guarda las transcripciones en texto plano en `~/.claude/projects/`, 30 días por defecto (`cleanupPeriodDays`); envía métricas de uso sin prompts ni código | Plazo a 7 días; tráfico no esencial desactivado; disco cifrado (decisión 23) |
 | **Telegram** | Todo lo que JimiC envía y Pedro escribe | Los chats con bots no tienen cifrado de extremo a extremo; se guardan en sus servidores y Telegram puede acceder | Avisos neutros; el consentimiento por uso cubre también a Telegram; los resúmenes sensibles se borran pasado un rato |
-| Google | Calendar (lectura); en el VPS, `apex_db.json` y las copias cifradas | Según su política | Calendar en solo lectura; Drive con `drive.file`, solo los ficheros elegidos o creados por JimiC (decisión 29); las copias van cifradas |
+| Google | Calendar (lectura); en el VPS, los ficheros de la API de APEX y las copias cifradas | Según su política | Calendar en solo lectura; Drive con `drive.file`, solo los ficheros elegidos o creados por JimiC (decisión 29); las copias van cifradas |
 | Proveedor del VPS | Todo lo que vive en la máquina de ejecución | Controla el disco | Proveedor en la UE, mínimo dato, retenciones cortas (decisión 30) |
 | Todoist, Hevy | Lo que JimiC lee y crea | Según su política | Ya son servicios de Pedro; JimiC no añade datos nuevos |
 
@@ -1172,18 +1176,19 @@ reenvía al reanudar (SDK 0.2.187).
 precio y disponibilidad verificados entonces: en 2026 los VPS europeos han subido entre un 30 y un
 80 % y algunas gamas no se podían contratar (anexo B).
 
-**El lector de APEX** (decisiones 18 y 29). `apex_db.json` lo escribe APEX en el PC de Pedro, en
-una carpeta que Drive para escritorio duplica en la nube. Drive para escritorio no existe para
-Linux. Por eso:
+**El lector de APEX** (decisiones 18, 29 y 162). APEX escribe su API de solo lectura (`api/v1`,
+seis ficheros) en el PC de Pedro, en una carpeta que Drive para escritorio duplica en la nube.
+Drive para escritorio no existe para Linux. Por eso:
 
 | Etapa | Implementación | Permiso |
 | --- | --- | --- |
-| Desarrollo (WSL2) | Fichero local, desde la carpeta de APEX en Drive sincronizada en Windows (`/mnt/c/…`; la ruta, en la configuración) | Ninguno nuevo |
-| Producción (VPS) | API de Drive por el ID fijo | `drive.file`: solo los ficheros que Pedro elige una vez con el selector de Google (Google Picker) o que crea JimiC; nunca todo el Drive |
+| Desarrollo (WSL2) | Carpeta local `api/v1`, desde la carpeta de APEX en Drive sincronizada en Windows (`/mnt/c/…`; la ruta, `RUTA_APEX_API`) | Ninguno nuevo |
+| Producción (VPS) | API de Drive: los seis ficheros localizados por ruta, con `modifiedTime` para la caché (tarea 2.2, AP-7 del #62; antes, un fichero por ID fijo) | Se decide en la 2.2: `drive.file` solo ve los ficheros que Pedro elige con el selector de Google (Google Picker) o que crea JimiC, nunca todo el Drive |
 | Tests | Datos fijos | — |
 
-Comprobación del H1: que APEX reescribe el fichero **conservando su ID**; si no, se pierden el ID
-fijo y el permiso de `drive.file`.
+Comprobación del H1, que cambia con la API (#62): que los ficheros de `api/v1` se pueden localizar
+por ruta con el permiso elegido, y si APEX los reescribe **conservando su ID** (con `drive.file`,
+uno nuevo no se vería). Se resuelve en la 2.2.
 
 **Google OAuth.** La app de OAuth de JimiC se publica «En producción», sin verificar (uso
 personal): en modo «Testing», Google caduca los tokens de renovación a los 7 días y JimiC perdería
@@ -1359,7 +1364,7 @@ Con menos detalle; se afinan en la sesión conceptual de cada hito.
 
 | Hito | Tareas |
 | --- | --- |
-| **H2** | 2.1 Contratar y preparar el VPS [PERSONA, guiada] · 2.2 ★ Lector de APEX por Drive con `drive.file` y comprobación de que APEX conserva el ID · 2.3 Servicio con `systemd` y prueba de reinicio (RNF-05) · 2.4 Copia cifrada con `age` y prueba de restauración · 2.5 `desplegar.sh`, volver atrás y la copia de pruebas separada · 2.6 Vídeo antes de entrenar (decisión 40) · 2.7 Ajustes del día real · 2.8 Semana en producción y cierre |
+| **H2** | 2.1 Contratar y preparar el VPS [PERSONA, guiada] · 2.2 ★ Lector de APEX por Drive: los seis ficheros de su API por ruta, con `modifiedTime` (AP-7 del #62), y el permiso que lo permita · 2.3 Servicio con `systemd` y prueba de reinicio (RNF-05) · 2.4 Copia cifrada con `age` y prueba de restauración · 2.5 `desplegar.sh`, volver atrás y la copia de pruebas separada · 2.6 Vídeo antes de entrenar (decisión 40) · 2.7 Ajustes del día real · 2.8 Semana en producción y cierre |
 | **H3** | 3.1 Lector de Nutri · 3.2 ★ Cómo llegan los datos de salud (Apple Health, RENPHO, Streaks): con `drive.file`, los ficheros nuevos de Health Auto Export no se ven; lo probable, leerlos a través de `apex_db.json` y `nutri_db.json` · 3.3 Menú antes de comer · 3.4 Resumen de salud y hábitos (CU-07) · 3.5 ★ Revisión semanal (CU-08) · 3.6 Revisión real y cierre |
 | **H4** | 4.1 Lector de Gmail con permisos mínimos · 4.2 ★ Filtro local de lo sensible · 4.3 ★ Aviso neutro y consentimiento por uso (CU-06) · 4.4 Triaje y borradores, enviados solo con botón (CU-05) · 4.5 Conflictos de calendario · 4.6 Semana real y cierre |
 | **H5** | 5.1 Detección de patrones sobre el historial · 5.2 Propuesta con [Aplicar] · 5.3 Inventario de rutinas automatizables · 5.4 Cierre |
@@ -1663,6 +1668,7 @@ cuando haya casos reales de sobra y si Pedro lo considera necesario; exige evalu
 | 159 | **Campo opcional `days` en cada hábito (`[mon, …, sun]`, como los avisos); lo aplica el código** (F2-a): sin `days`, todos los días. `propose_plan` rechaza en el plan crear o mover la tarea de un hábito (título que contiene su `name` o su `todoist_task`) a un día que no está en sus `days`; el plan mínimo no lo propone; su tarea clave no toca (`why` `off_day`, el primero de `refusal`, que heredan la segunda pasada y el plan B) y el cierre no la da por «sin hacer». El agente propone `days` con [Guardar] (102). Regla asimétrica: quitar días a una tarea clave vale conversando; añadirlos, solo a mano o con `/configurar-jimic` | En m04 el agente metía «entre semana no» en una nota que el esquema no lee. Notas del chat del #58 | — |
 | 160 | **Lo de esta mañana en el plan: la tarea de un hábito se puede mover, lo demás no se toca** (F2-b; matiza H1-7, decisión 61): en el modo `plan`, la tarea de un hábito cuya hora de hoy ya pasó se puede mover a más tarde hoy, a un hueco libre (o a otro día de sus `days`), pero no borrar ni mover a otra hora pasada; cualquier otra tarea pasada de hoy no se toca (la ve el cierre). Es la lógica de las atrasadas de ayer (129) aplicada a la mañana. En p02, `no_item_on` deja fuera los estiramientos de las 8:05 | p02 tocó una tarea de la mañana en la medida de la 1.16, y «empieza antes de ahora» no lo cubría. Decisión de Pedro sobre el plan del #58 | — |
 | 161 | **JimiC se adapta al formato de APEX del 1-dic-2026 y lo lee por partes** (fix #60, H13-0, H13-a, H13-b): APEX no cambia; `plan.estructura_semanal` pasa a opcional y el entreno de hoy sale de ella, de `operativa_estado.hoy_plan` si `ayer.fecha` + 1 es hoy (en la zona de la configuración) o queda **desconocido**, distinto de «sin plan»: el modelo ve `planned_today_unknown`, el plan lo dice en 🏋️ sin inventárselo, el plan mínimo no dice «Hoy toca» y «🔮 Mañana» no lleva 🏋️ sin semana tipo. Cada parte se valida por separado; una rota vacía solo lo suyo, el log dice `invalid_format:<parte>` y el latido avisa una vez al día con texto fijo que la nombra, con su propio tipo de aviso del sistema, `apex_part` (migración 0011; dentro de `source_down`, una parte rota varios días taparía las caídas del calendario o de Todoist: decisión de Pedro en la revisión propia). Sin ninguna de `meta`, `plan`, `entrenamientos` u `objetivos`, APEX no está disponible. `operativa_estado` es una sexta parte opcional: con otro tipo, avisa; `hoy_plan: null` no es un tipo roto sino un día sin sesión en la semana tipo de APEX (`PLAN_SEMANAL.get`): con la nota de hoy, «sin plan» (ajuste de la revisión del chat). El prompt del agente pide lo mismo en la conversación | APEX movió la semana tipo a su código y el lector todo o nada apagaba APEX entero. Notas del chat del #60 | — |
+| 162 | **JimiC lee APEX solo por su API de solo lectura `api/v1`, fichero a fichero** (#62, AP-1 a AP-8; sustituye al lector de `apex_db.json` de la 1.6 y la 161): el entreno de un día sale de `plan.json` por su fecha (`desde`/`hasta` y `fecha`), nunca de `dia_hoy`; un día de una semana `plantilla` es previsto y provisional, también el «sin entreno»; fuera de todas las semanas, desconocido. Lo hecho: una sesión de hoy en `ejecutado.json` es «entrenado» y su ausencia, `pending_sync`, nunca «no entrenó» (`not_recorded` y la regla 1.6-a desaparecen). Haiku ve el título y la marca provisional; el agente, además, fuerza, foco y ejercicios por bloque. Los objetivos, de `objetivos.json` (sin `progreso_pct` ni `veto`). Cada fichero es una parte con una hora de tolerancia si tuvo lectura buena (lectura a medias de `plan.json` incluida); caché por `sha256` del manifiesto, `mtime` y tamaño. `RUTA_APEX_API` (la carpeta) sustituye a `RUTA_APEX`, y con la vieja JimiC no arranca y dice cuál es la nueva. La nutrición, en el H3; el VPS, en la 2.2 (seis ficheros por ruta con la API de Drive y `modifiedTime`) | APEX publica desde el 5-dic-2026 una API versionada con contrato y pide no leer sus ficheros internos; con `apex_db.json`, el entreno dependía de cuándo sincronizaba APEX. Notas del chat del #62 y los ajustes de la revisión del plan | — |
 
 ### Correspondencia con las decisiones candidatas de la referencia
 

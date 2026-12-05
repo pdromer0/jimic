@@ -187,13 +187,15 @@ pasadas cada uno, con un informe de porcentajes. Nunca en el CI.
 - Una variable de entorno, `JIMIC_ENTORNO` (`prod`, o sin definir, y `dev`), cambia las dos raíces;
   se respetan `XDG_CONFIG_HOME` y `XDG_DATA_HOME` si son rutas absolutas. Los tests usan carpetas
   temporales y un `HOME` falso.
-- El `.env` (entorno, zona horaria, identificadores de los modelos, chat ID, ruta local del fichero
-  de APEX (el ID de Drive, en la 2.2), proyecto de pruebas de Todoist y claves) se valida al
+- El `.env` (entorno, zona horaria, identificadores de los modelos, chat ID, carpeta local de la
+  API de APEX (en el VPS, la 2.2), proyecto de pruebas de Todoist y claves) se valida al
   arrancar; un valor que falte da un error claro que nombra la clave sin imprimir ningún valor.
-  Las claves (tarea 1.2): `ENTORNO`, `ZONA_HORARIA`, `MODELO_LATIDO`, `MODELO_AGENTE`,
-  `CLAVE_ANTHROPIC`, `TOKEN_TELEGRAM`, `CHAT_TELEGRAM`, `TOKEN_TODOIST`, `RUTA_APEX` y, solo con
-  `ENTORNO=dev`, `PROYECTO_PRUEBAS_TODOIST`. `ENTORNO` debe coincidir con `JIMIC_ENTORNO`. Solo se
-  lee el fichero, no las variables del proceso.
+  Las claves (tarea 1.2; `RUTA_APEX_API` desde el #62): `ENTORNO`, `ZONA_HORARIA`,
+  `MODELO_LATIDO`, `MODELO_AGENTE`, `CLAVE_ANTHROPIC`, `TOKEN_TELEGRAM`, `CHAT_TELEGRAM`,
+  `TOKEN_TODOIST`, `RUTA_APEX_API` (la carpeta `api/v1` de APEX; entre comillas si lleva espacios)
+  y, solo con `ENTORNO=dev`, `PROYECTO_PRUEBAS_TODOIST`. `ENTORNO` debe coincidir con
+  `JIMIC_ENTORNO`. Solo se lee el fichero, no las variables del proceso. Con la clave vieja,
+  `RUTA_APEX`, JimiC no arranca y el error dice que ahora es `RUTA_APEX_API`.
 - `.claude/settings.json` del repositorio deniega leer y editar las cuatro rutas (pendiente del
   hito 0, fase 4, punto 5; hecho en la 1.2). No alcanza a un script de Python que abra los ficheros.
 
@@ -504,7 +506,7 @@ GitHub; la primera tarea es la P1.
 | 1.18 | **Sesión de configuración**: `.claude/settings.json` de `~/.config/jimic/` (generado por `jimic config sesion`, que abre Claude Code) y la skill `/configurar-jimic`, sin `git push`, `gh`, web ni secretos; sandbox obligatorio | `chore/h1-sesion-configuracion` | 1.3 |
 | 1.4 | **Telegram**: solo el chat de Pedro; mensajes, filas de botones numeradas y fila global, edición del mensaje con los toques; *polling* y *JobQueue* | `feat/h1-telegram` | 1.1, 1.2 |
 | 1.5 | **Todoist y Calendar**: lectura con sus dobles; las funciones de escritura del código (crear, mover, cerrar, borrar) con sus dobles; del calendario, solo título, horas y quién organiza; test de contrato lento | `feat/h1-todoist-calendar` | 1.1, 1.2 |
-| 1.6 | **Lector de APEX**: la interfaz, el fichero local y los datos fijos; sin escritura; si falla, avisa y sigue | `feat/h1-apex` | 1.2 |
+| 1.6 | **Lector de APEX**: la interfaz, el fichero local y los datos fijos; sin escritura; si falla, avisa y sigue (desde el #62, la API `api/v1`) | `feat/h1-apex` | 1.2 |
 | 1.7 ★ | **Estado del día y límites en dos pasadas** | `feat/h1-limites` | 1.3, 1.5, 1.6 |
 | 1.8 ★ | **Decisión del latido**: cada 15 minutos; Haiku con `messages.parse` y caché; horas por defecto; `decisions`; contador de gasto | `feat/h1-latido` | 1.4, 1.7 |
 | 1.9 | **Evaluaciones**: el programa, unos 40 escenarios del latido (con e02 del piloto) y el informe | `test/h1-evaluaciones` | 1.8 |
@@ -518,6 +520,10 @@ GitHub; la primera tarea es la P1.
 | 1.15-b | **El latido al umbral**: el código calcula lo que toca; el prompt elige entre ello; la evaluación con el último informe completo y un conjunto de reserva | `feat/h1-latido-umbral` | 1.15 |
 | 1.16 | **Cierre del día**: un solo mensaje que se actualiza, `plan_items`, «plan cumplido» a la mañana siguiente, adelanto de mañana y valoración que no insiste; escenario e08 | `feat/h1-cierre-dia` | 1.14 |
 | 1.17 | **Día real y cierre del hito**: un día completo en el PC; evaluaciones por encima del umbral; 10 planes revisados por Pedro; los módulos P1 a P4 decididos; `/cerrar-hito` | `docs/h1-cierre` | 1.13 a 1.16, 1.18 |
+
+**La 2.2 cambia** (AP-7 del #62): en el VPS el lector de APEX localiza por ruta, con la API de
+Drive, los seis ficheros de `api/v1` y usa su `modifiedTime` para la caché; ya no es un fichero
+por ID fijo. Se apunta en el plan del H2.
 
 **Camino crítico:** P1 → P2 → 1.2 → P3 → 1.3 → 1.7 → 1.8 → 1.10 → 1.11 → 1.12 → 1.13 → 1.14 →
 1.16 → 1.17. Las tareas 1.1, 1.4, 1.5, 1.6, 1.9, 1.15, 1.18 y P4 se intercalan.
