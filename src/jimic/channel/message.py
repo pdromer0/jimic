@@ -60,6 +60,13 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Short = Annotated[str, StringConstraints(min_length=1, max_length=MAX_RESULT_CHARS)]
 
+FILE_NAME = re.compile(r"(?<![\w./:-])[\w-][\w/-]{0,99}\.(?:md|yaml)(?![\w/-]|\.\w)")
+"""A personal file name (`ideas.md`, `memoria/rutina.md`, `limites.yaml`) in escaped text.
+
+At most 100 characters before the extension, so a name in `<code>` always fits in a message."""
+ATOM = re.compile(r"<code>[^<]*</code>|&(?:amp|lt|gt);|.", re.DOTALL)
+"""What `reply_chunks` never cuts: a marked name, an entity or one character."""
+
 CALLBACK_DATA = re.compile(r"([1-9][0-9]{0,18}):([1-8]|g):([a-z0-9]{1,8})")
 
 type FinalStatus = Literal["approved", "rejected", "expired"]
@@ -259,9 +266,14 @@ class Outcome:
     result: str
 
 
-def _escape(text: str) -> str:
+def telegram_html(text: str) -> str:
+    """`text` escaped for Telegram HTML, with each file name in `<code>` (H-5f).
+
+    Telegram takes `ideas.md` or `limites.yaml` for a domain and links it; never what is in
+    code. The names are marked after escaping, so nothing else of the text changes.
+    """
     # Telegram HTML only needs these three; `quote=False` keeps `"` and `'` as they are.
-    return html.escape(text, quote=False)
+    return FILE_NAME.sub(r"<code>\g<0></code>", html.escape(text, quote=False))
 
 
 def number_mark(number: int, style: Style) -> str:
@@ -277,23 +289,23 @@ def _text(message: InteractiveMessage, worst: bool = False) -> str:
     """The text; `worst` paints the tally at its largest (for `worst_length`)."""
     lines: list[str] = []
     if message.body is not None:
-        lines += [_escape(message.body), ""]
+        lines += [telegram_html(message.body), ""]
     if message.header is not None:
         if message.style == "plan":
-            lines.append(_escape(message.header))
+            lines.append(telegram_html(message.header))
         else:
-            lines += [f"<b>{_escape(message.header)}</b>", ""]
+            lines += [f"<b>{telegram_html(message.header)}</b>", ""]
     for number, item in enumerate(message.items, start=1):
         if item.question:
             continue  # after the footer
         status = _status(item)
         if message.style == "key":
             if status is not None:  # a pending item has no line: its buttons say it
-                lines.append(f"{_escape(item.title)} — {_escape(status)}")
+                lines.append(f"{telegram_html(item.title)} — {telegram_html(status)}")
             continue
-        line = f"{number_mark(number, message.style)} {_escape(item.title)}"
+        line = f"{number_mark(number, message.style)} {telegram_html(item.title)}"
         if status is not None:
-            line += f" — {_escape(status)}"
+            line += f" — {telegram_html(status)}"
         lines.append(line)
     if message.style == "key" and lines and lines[-1] == "":
         lines.pop()  # nothing with a status yet: the body's blank line goes
@@ -301,15 +313,17 @@ def _text(message: InteractiveMessage, worst: bool = False) -> str:
     if message.tally is not None:
         tally = message.tally
         done = tally.base + len(tally.items) if worst else tally.done(message.items)
-        tail.append(_escape(tally.line(done)))
+        tail.append(telegram_html(tally.line(done)))
     if message.footer is not None:
-        tail.append(_escape(message.footer))
+        tail.append(telegram_html(message.footer))
     if tail:
         lines += ["", *tail]
     for item in message.items:
         if item.question:
             status = _status(item)
-            line = _escape(item.title) + ("" if status is None else f" — {_escape(status)}")
+            line = telegram_html(item.title) + (
+                "" if status is None else f" — {telegram_html(status)}"
+            )
             lines += ["", line]
     return "\n".join(lines)
 
@@ -551,27 +565,27 @@ def final_status(message: InteractiveMessage) -> FinalStatus | None:
 
 
 def reply_chunks(text: str) -> list[str]:
-    """`text` escaped for Telegram HTML, in as few messages as fit in `TELEGRAM_TEXT_LIMIT`.
+    """`text` as `telegram_html`, in as few messages as fit in `TELEGRAM_TEXT_LIMIT`.
 
-    It is cut between lines when it can, and a line too long for one message between characters;
-    never inside an entity (`&amp;`), because each piece is escaped whole.
+    It is cut between lines when it can, and a line too long for one message between atoms
+    (`ATOM`): never inside an entity (`&amp;`) nor a name in `<code>`, which goes whole to the
+    next message.
     """
     chunks: list[str] = []
     current = ""
     for line in text.strip().splitlines(keepends=True):
-        escaped = html.escape(line, quote=False)
+        escaped = telegram_html(line)
         if telegram_length(current + escaped) <= TELEGRAM_TEXT_LIMIT:
             current += escaped
             continue
         if current:
             chunks.append(current)
             current = ""
-        for character in line:
-            piece = html.escape(character, quote=False)
-            if telegram_length(current + piece) > TELEGRAM_TEXT_LIMIT:
+        for atom in ATOM.findall(escaped):
+            if telegram_length(current + atom) > TELEGRAM_TEXT_LIMIT:
                 chunks.append(current)
                 current = ""
-            current += piece
+            current += atom
     if current.strip():
         chunks.append(current)
     return [chunk.strip() for chunk in chunks if chunk.strip()]

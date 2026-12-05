@@ -477,22 +477,38 @@ def test_el_log_de_todo_un_recorrido_no_lleva_contenido_ni_chat_ni_token(
         assert secret not in caplog.text
 
 
-def test_un_texto_del_latido_va_sin_formato_ni_teclado_y_devuelve_su_id(
-    make_channel, request_double
-):
-    """Lo que escribe el modelo va tal cual: con HTML, un `<` lo rompería."""
+def test_un_texto_del_latido_va_escapado_sin_teclado_y_devuelve_su_id(make_channel, request_double):
+    """Lo que escribe el modelo va escapado: en Telegram se ve igual, y los nombres de fichero
+    de los avisos van en código, no como enlaces (H-5f)."""
     channel, application = make_channel()
     ids: list[int] = []
 
     async def before():
         ids.append(await channel.send_text("a < b & c"))
+        ids.append(await channel.send_text("⚠️ limites.yaml no vale"))
 
     drive(application, before=before)
-    assert ids == [10]
+    assert ids == [10, 11]
+    first, second = request_double.params("sendMessage")
+    assert first["text"] == "a &lt; b &amp; c" and first["parse_mode"] == "HTML"
+    assert second["text"] == "⚠️ <code>limites.yaml</code> no vale"
+    assert "reply_markup" not in first
+    assert request_double.methods() == ["sendMessage", "sendMessage"]
+
+
+def test_la_respuesta_del_agente_lleva_los_nombres_de_fichero_en_codigo(
+    make_channel, request_double
+):
+    """Pilla un marcado que solo está en los mensajes con botones (H-5f)."""
+
+    async def on_text(incoming: Incoming) -> str:
+        return "Lo apunté en ideas.md, p. ej. lo de 1.5 km."
+
+    channel, application = make_channel(on_text=on_text)
+    drive(application, text_update("hola"))
     (params,) = request_double.params("sendMessage")
-    assert params["text"] == "a < b & c"
-    assert "parse_mode" not in params and "reply_markup" not in params
-    assert request_double.methods() == ["sendMessage"]
+    assert params["text"] == "Lo apunté en <code>ideas.md</code>, p. ej. lo de 1.5 km."
+    assert params["parse_mode"] == "HTML"
 
 
 def test_un_texto_que_telegram_rechaza_levanta_send_error(make_channel, request_double):
@@ -911,7 +927,7 @@ def test_un_toque_que_muestra_envia_su_texto_tras_editar(conn, clock, request_do
     drive(application, callback_update(f"{approval_id}:1:y", message_id=77))
     assert request_double.methods() == ["editMessageText", "answerCallbackQuery", "sendMessage"]
     (params,) = request_double.params("sendMessage")
-    assert params["text"] == "El texto de &lt;rutina.md&gt;"
+    assert params["text"] == "El texto de &lt;<code>rutina.md</code>&gt;"  # H-5f
 
 
 def test_si_no_caben_juntos_el_texto_sale_antes_y_la_propuesta_sin_cuerpo(
