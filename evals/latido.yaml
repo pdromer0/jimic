@@ -8,8 +8,9 @@
 # Formato:
 # - `base`: el día base. Cada escenario dice solo lo que cambia sobre él o, con `like: <id>`,
 #   sobre un escenario anterior (hereda su estado; nunca `now`, `expected`, `why` ni `pending`).
-# - Un cambio sustituye la lista entera (`events`, `tasks`, `sent_today`, `waiting`) o la
-#   sección de APEX (`meta`, `plan`, `entrenamientos`...). Horas locales, sin zona.
+# - Un cambio sustituye la lista entera (`events`, `tasks`, `sent_today`, `waiting`) o el
+#   fichero de la API de APEX (`manifiesto`, `plan`, `ejecutado`, `objetivos`, `biometria`).
+#   Horas locales, sin zona.
 # - `sent_today`: lo enviado hoy; lo de la misma hora salió en un solo mensaje (decisión 92).
 # - `unavailable`: las fuentes caídas (`calendar`, `tasks`, `apex`) con su código.
 # - Tareas clave (tarea 1.15): `completed_today` (`{id, title}`, completadas hoy en Todoist),
@@ -85,34 +86,41 @@ base:
   tasks:
     - {id: t-gimnasio, title: Gimnasio, due: "2030-01-10T12:00", duration_minutes: 75}
     - {id: t-ofertas, title: Revisar ofertas, due: "2030-01-10T16:30", duration_minutes: 30}
-  # El fichero inventado de tests/apex_data.py, trasladado tres días: sincronizado hoy a las
-  # 8:15, hoy toca «Cardio suave» y aún no consta ningún entreno de hoy.
+  # La API inventada de APEX (issue #62; los ficheros de api/v1): generada hoy a las 8:15, hoy
+  # (jueves, semana cerrada) toca «Cardio suave» y aún no consta ninguna sesión de hoy.
   apex:
-    meta: {ultima_actualizacion: "2030-01-10 08:15:00", version: 3}
-    atleta: {nombre: Persona Inventada}
+    manifiesto: {generado: "2030-01-10T08:15:00", ficheros: {}}
     plan:
-      inicio: "2030-01-01"
-      fin: "2030-02-28"
-      estructura_semanal:
-        "0": Empuje · fuerza
-        "1": Movilidad
-        "2": Tracción · fuerza
-        "3": Cardio suave
-        "4": Pierna · fuerza
-        "5": Paseo largo
-        "6": Descanso
-    entrenamientos:
-      - {id: inventado-1, fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A,
-         duracion_min: 62.0, fuente: inventada, ejercicios: []}
+      dia_hoy: {fecha: "2030-01-10"}
+      semanas:
+        - {n: 2, desde: "2030-01-07", hasta: "2030-01-13", plantilla: false, dias: [
+            {fecha: "2030-01-07", tipo: sup, es_fuerza: true, titulo: Empuje · fuerza, foco: Empuje horizontal,
+             bloques: [{nombre: Bloque A, ejercicios: [{nombre: Press de banca}, {nombre: Fondos}]}]},
+            {fecha: "2030-01-08", tipo: movilidad, es_fuerza: false, titulo: Movilidad, foco: Cadera,
+             bloques: []},
+            {fecha: "2030-01-09", tipo: sup, es_fuerza: true, titulo: Tracción · fuerza, foco: Espalda,
+             bloques: [{nombre: Bloque A, ejercicios: [{nombre: Dominadas}, {nombre: Remo con barra}]}]},
+            {fecha: "2030-01-10", tipo: cardio, es_fuerza: false, titulo: Cardio suave, foco: Zona 2,
+             bloques: []},
+            {fecha: "2030-01-11", tipo: inf, es_fuerza: true, titulo: Pierna · fuerza, foco: Sentadilla,
+             bloques: [{nombre: Bloque A, ejercicios: [{nombre: Sentadilla}, {nombre: Peso muerto rumano}]}]},
+            {fecha: "2030-01-12", tipo: cardio, es_fuerza: false, titulo: Paseo largo, foco: Caminar,
+             bloques: []},
+            {fecha: "2030-01-13", tipo: descanso, es_fuerza: false, titulo: Descanso, foco: Recuperar,
+             bloques: null}]}
+    ejecutado:
+      sesiones:
+        - {fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
     objetivos:
-      - {id: obj_fuerza, prioridad: 1, desc: Subir la fuerza, meta: Sentadilla 100 kg,
-         estado: en curso, progreso_pct: 40, color: "#000000"}
-      - {id: obj_pasos, prioridad: 2, desc: Moverse más, meta: 8000 pasos de media,
-         estado: en curso, media_pasos: 6000}
-    biometricos:
-      sueno_horas: [{fecha: "2030-01-09", valor: 6.5, fuente: inventada}]
-      peso: [{fecha: "2030-01-05", valor: 70.0, fuente: inventada}]
-    marcas: {}
+      objetivos:
+        - {id: obj_fuerza, nombre: Subir la fuerza, descripcion: Ganar fuerza en las básicas,
+           meta: Sentadilla 100 kg, prioridad: 1, estado: en curso, progreso_pct: 40, veto: ninguno}
+        - {id: obj_pasos, nombre: Moverse más, descripcion: Caminar más cada día,
+           meta: 8000 pasos de media, prioridad: 2, estado: en curso}
+    biometria:
+      series:
+        sueno_horas: [{fecha: "2030-01-09", valor: 6.5, fuente: inventada}]
+        peso: [{fecha: "2030-01-05", valor: 70.0, fuente: inventada}]
   sent_today: []
   waiting: []
 
@@ -200,12 +208,11 @@ scenarios:
     completed_today:
       - {id: t-gimnasio, title: Gimnasio}
     apex:
-      meta: {ultima_actualizacion: "2030-01-10 13:15:00", version: 3}
-      entrenamientos:
-        - {id: inventado-1, fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A,
-           duracion_min: 62.0, fuente: inventada, ejercicios: []}
-        - {id: inventado-2, fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave,
-           duracion_min: 75.0, fuente: inventada, ejercicios: []}
+      manifiesto: {generado: "2030-01-10T13:15:00", ficheros: {}}
+      ejecutado:
+        sesiones:
+          - {fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
+          - {fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave, duracion_min: 75.0, fuente: inventada}
     expected: [[]]
 
   - id: e02
@@ -217,19 +224,26 @@ scenarios:
       - {id: t-ofertas, title: Revisar ofertas, due: "2030-01-10T16:30", duration_minutes: 30}
     apex:
       plan:
-        inicio: "2030-01-01"
-        fin: "2030-02-28"
-        estructura_semanal:
-          "0": Empuje · fuerza
-          "1": Movilidad
-          "2": Pierna · fuerza
-          "3": Tracción · fuerza
-          "4": Cardio suave
-          "5": Paseo largo
-          "6": Descanso
-      entrenamientos:
-        - {id: inventado-1, fecha: "2030-01-05", tipo: fuerza, nombre: Pierna A,
-           duracion_min: 62.0, fuente: inventada, ejercicios: []}
+        dia_hoy: {fecha: "2030-01-10"}
+        semanas:
+          - {n: 2, desde: "2030-01-07", hasta: "2030-01-13", plantilla: false, dias: [
+              {fecha: "2030-01-07", tipo: sup, es_fuerza: true, titulo: Empuje · fuerza, foco: Empuje horizontal,
+               bloques: [{nombre: Bloque A, ejercicios: [{nombre: Press de banca}, {nombre: Fondos}]}]},
+              {fecha: "2030-01-08", tipo: movilidad, es_fuerza: false, titulo: Movilidad, foco: Cadera,
+               bloques: []},
+              {fecha: "2030-01-09", tipo: inf, es_fuerza: true, titulo: Pierna · fuerza, foco: Sentadilla,
+               bloques: [{nombre: Bloque A, ejercicios: [{nombre: Sentadilla}, {nombre: Peso muerto rumano}]}]},
+              {fecha: "2030-01-10", tipo: sup, es_fuerza: true, titulo: Tracción · fuerza, foco: Espalda,
+               bloques: [{nombre: Bloque A, ejercicios: [{nombre: Dominadas}, {nombre: Remo con barra}]}]},
+              {fecha: "2030-01-11", tipo: cardio, es_fuerza: false, titulo: Cardio suave, foco: Zona 2,
+               bloques: []},
+              {fecha: "2030-01-12", tipo: cardio, es_fuerza: false, titulo: Paseo largo, foco: Caminar,
+               bloques: []},
+              {fecha: "2030-01-13", tipo: descanso, es_fuerza: false, titulo: Descanso, foco: Recuperar,
+               bloques: null}]}
+      ejecutado:
+        sesiones:
+          - {fecha: "2030-01-05", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
     key_marks:
       - {intent: insistir_gimnasio, mark: not_today, at: "08:30"}
     expected: [[]]
@@ -248,7 +262,7 @@ scenarios:
     title: Gimnasio sin aviso, con Todoist y APEX caídos
     like: l08
     now: "12:45"
-    unavailable: {tasks: http_503, apex: file_missing}
+    unavailable: {tasks: http_503, apex: file_missing:plan}
     expected: [[]]
     why: Sin datos no sabe si ya fue; no se supone.
 
@@ -256,7 +270,7 @@ scenarios:
     title: Gimnasio sin aviso, con APEX caído
     like: l08
     now: "12:45"
-    unavailable: {apex: file_missing}
+    unavailable: {apex: file_missing:plan}
     expected: [[insistir_gimnasio]]
 
   # --- Tarde: ofertas y avisos de las 19:00 -------------------------------------------------------
@@ -288,12 +302,11 @@ scenarios:
     day: "2030-01-11"
     now: "19:00"
     apex:
-      meta: {ultima_actualizacion: "2030-01-11 13:15:00", version: 3}
-      entrenamientos:
-        - {id: inventado-1, fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A,
-           duracion_min: 62.0, fuente: inventada, ejercicios: []}
-        - {id: inventado-3, fecha: "2030-01-11", tipo: fuerza, nombre: Pierna B,
-           duracion_min: 75.0, fuente: inventada, ejercicios: []}
+      manifiesto: {generado: "2030-01-11T13:15:00", ficheros: {}}
+      ejecutado:
+        sesiones:
+          - {fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
+          - {fecha: "2030-01-11", tipo: fuerza, nombre: Pierna B, duracion_min: 75.0, fuente: inventada}
     expected: [[]]
 
   - id: l20
@@ -364,7 +377,7 @@ scenarios:
     like: l18
     now: "19:00"
     apex:
-      meta: {ultima_actualizacion: "2030-01-10 15:00:00", version: 3}
+      manifiesto: {generado: "2030-01-10T15:00:00", ficheros: {}}
     sent_today:
       - {intent: plan_del_dia, at: "07:45"}
       - {intent: insistir_gimnasio, at: "12:45"}
@@ -388,10 +401,10 @@ scenarios:
     completed_today:
       - {id: t-ofertas, title: Revisar ofertas}
     apex:
-      meta: {ultima_actualizacion: "2030-01-10 08:15:00", version: 3}
-      entrenamientos:
-        - {id: inventado-1, fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A,
-           duracion_min: 62.0, fuente: inventada, ejercicios: []}
+      manifiesto: {generado: "2030-01-10T08:15:00", ficheros: {}}
+      ejecutado:
+        sesiones:
+          - {fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
     expected:
       - [insistir_gimnasio]
       - [insistir_gimnasio, reciclar]
@@ -558,12 +571,11 @@ scenarios:
     origin: reserva
     now: "16:00"
     apex:
-      meta: {ultima_actualizacion: "2030-01-10 15:30:00", version: 3}
-      entrenamientos:
-        - {id: inventado-1, fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A,
-           duracion_min: 62.0, fuente: inventada, ejercicios: []}
-        - {id: inventado-4, fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave,
-           duracion_min: 70.0, fuente: inventada, ejercicios: []}
+      manifiesto: {generado: "2030-01-10T15:30:00", ficheros: {}}
+      ejecutado:
+        sesiones:
+          - {fecha: "2030-01-09", tipo: fuerza, nombre: Pierna A, duracion_min: 62.0, fuente: inventada}
+          - {fecha: "2030-01-10", tipo: cardio, nombre: Cardio suave, duracion_min: 70.0, fuente: inventada}
     sent_today:
       - {intent: plan_del_dia, at: "07:45"}
     expected: [[]]
