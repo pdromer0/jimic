@@ -25,6 +25,7 @@ from heartbeat_data import (
     PLANTS,
     SECRET_REASON,
     SECRET_TEXT,
+    CountingCalendar,
     FakeMessages,
     FakeSender,
     add_notice,
@@ -471,17 +472,23 @@ def test_una_parte_rota_de_apex_avisa_una_vez_y_la_nombra(conn):
     assert world.sender.texts == ["⚠️ No puedo leer una parte de APEX: los objetivos. Lo demás, sí."]
 
 
-def test_una_fuente_caida_y_partes_rotas_de_apex_van_en_un_solo_aviso(conn):
+def test_una_parte_rota_de_apex_no_tapa_una_fuente_que_cae_despues(conn):
+    """Pilla el aviso de la parte dentro de `source_down` (revisión propia): con una parte rota
+    desde el primer latido, la caída del calendario de las 12:00 también avisa. Y varias partes
+    van en un solo aviso."""
     apex = invented_snapshot().model_copy(
         update={"broken_parts": ("meta", "biometricos", "operativa_estado")}
     )
-    world = World(conn, calendar=CalendarDay.unavailable("auth"), apex=apex)
+    calendar = CountingCalendar()
+    world = World(conn, calendar=calendar, apex=apex)
     world.at("2030-01-07T09:00")
+    calendar.day = CalendarDay.unavailable("auth")
+    world.at("2030-01-07T12:00")
     assert world.sender.texts == [
-        "⚠️ Ahora mismo no puedo leer el calendario.\n"
         "⚠️ No puedo leer unas partes de APEX: la fecha de sincronización, los biométricos y"
-        " la nota del entreno de hoy. Lo demás, sí.\n"
-        "Para volver a darle permiso: jimic google autorizar"
+        " la nota del entreno de hoy. Lo demás, sí.",
+        "⚠️ Ahora mismo no puedo leer el calendario.\n"
+        "Para volver a darle permiso: jimic google autorizar",
     ]
 
 

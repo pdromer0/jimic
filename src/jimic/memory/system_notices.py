@@ -16,7 +16,9 @@ from jimic.clock import to_db
 from jimic.memory import usage
 from jimic.memory.schemas import Budget
 
-type Kind = Literal["api_down", "source_down", "budget", "config_invalid", "memory_clipped"]
+type Kind = Literal[
+    "api_down", "source_down", "apex_part", "budget", "config_invalid", "memory_clipped"
+]
 
 
 @dataclass(frozen=True)

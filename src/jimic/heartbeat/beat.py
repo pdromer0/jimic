@@ -41,8 +41,6 @@ logger = logging.getLogger(__name__)
 
 INTERVAL = timedelta(minutes=15)
 SOURCE_NAMES = {"calendar": "el calendario", "tasks": "las tareas de Todoist", "apex": "APEX"}
-APEX_PART = "apex_part"
-"""The prefix of a part of APEX that cannot be read, in the detail of `source_down` (fix #60)."""
 APEX_PART_NAMES = {
     "meta": "la fecha de sincronización",
     "plan": "el plan",
@@ -258,9 +256,13 @@ class Heartbeat:
                 for name, source in result.state.sources().items()
                 if not source["available"]
             ]
-            down += [f"{APEX_PART}:{part}" for part in result.state.apex.broken_parts]
             if down:
                 system_notices.detect(self._conn, "source_down", day, now, ",".join(down))
+            # Its own kind (decision 161): a part broken for days must not use up the day's
+            # `source_down` and hide a later outage of the calendar or Todoist.
+            if result.state.apex.broken_parts:
+                parts = ",".join(result.state.apex.broken_parts)
+                system_notices.detect(self._conn, "apex_part", day, now, parts)
 
     async def _send(self, verdicts: tuple[Verdict, ...], state: DayState) -> dict[int, str]:
         """Send each `send` verdict as one message; return the failures by verdict index, as
@@ -342,16 +344,12 @@ class Heartbeat:
             return CONFIG_INVALID_TEXT.format(files=_files(notice.detail))
         if notice.kind == "memory_clipped":
             return MEMORY_CLIPPED_TEXT.format(files=_files(notice.detail))
-        entries = notice.detail.split(",")
-        sources = [kind for kind, _, _ in (e.partition(":") for e in entries) if kind != APEX_PART]
-        parts = [code for kind, _, code in (e.partition(":") for e in entries) if kind == APEX_PART]
-        lines = []
-        if sources:
-            names = [SOURCE_NAMES.get(source, source) for source in sources]
-            lines.append(f"⚠️ Ahora mismo no puedo leer {' ni '.join(names)}.")
-        if parts:
-            lines.append(_apex_parts_text(parts))
-        lines += [hint for code, hint in HINTS.items() if code in entries]
+        if notice.kind == "apex_part":
+            return _apex_parts_text(notice.detail.split(","))
+        parts = [entry.split(":", 1)[0] for entry in notice.detail.split(",")]
+        names = [SOURCE_NAMES.get(part, part) for part in parts]
+        lines = [f"⚠️ Ahora mismo no puedo leer {' ni '.join(names)}."]
+        lines += [hint for code, hint in HINTS.items() if code in notice.detail.split(",")]
         return "\n".join(lines)
 
     async def _send_system_notices(self) -> None:
