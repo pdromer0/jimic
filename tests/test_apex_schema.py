@@ -5,10 +5,24 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from apex_data import MADRID, SECRET_VALUE, SECRET_WORKOUT, invented, invented_with_secrets, madrid
+from apex_data import (
+    MADRID,
+    SECRET_VALUE,
+    SECRET_WORKOUT,
+    invented,
+    invented_new,
+    invented_with_secrets,
+    madrid,
+)
 from pydantic import ValidationError
 
-from jimic.tools.apex_schema import ApexData, ApexSnapshot, TodayWorkout, build_snapshot
+from jimic.tools.apex_schema import (
+    ApexData,
+    ApexSnapshot,
+    TodayWorkout,
+    build_snapshot,
+    parse_apex,
+)
 
 
 def snapshot_of(data: dict, now: str = "2030-01-07 09:00") -> ApexSnapshot:
@@ -93,6 +107,162 @@ def test_el_dia_se_cuenta_en_la_zona_de_la_configuracion_y_no_en_utc():
     now = datetime.fromisoformat("2030-01-06 23:30").replace(tzinfo=ZoneInfo("UTC"))
     foto = build_snapshot(ApexData.model_validate(invented()), now, MADRID)
     assert foto.planned_today == "Empuje · fuerza"
+
+
+# --- El formato del 1-dic-2026: la nota del día (fix #60) ------------------------------------
+
+
+def new_snapshot(now: str, note_day: str | None = "2030-01-06", plan: str = "Pierna · fuerza"):
+    """La foto del formato nuevo a `now`; `note_day` es `ayer.fecha` (`None`: sin nota)."""
+    data = invented_new()
+    data["meta"]["ultima_actualizacion"] = f"{now[:10]} 07:00:00"
+    if note_day is None:
+        del data["operativa_estado"]
+    else:
+        data["operativa_estado"]["ayer"]["fecha"] = note_day
+        data["operativa_estado"]["hoy_plan"] = plan
+    return snapshot_of(data, now)
+
+
+@pytest.mark.parametrize(
+    ("now", "note_day", "planned", "unknown"),
+    [
+        ("2030-01-07 09:00", "2030-01-06", "Pierna · fuerza", None),  # la nota es de hoy
+        ("2030-01-08 09:00", "2030-01-06", None, True),  # la nota es de ayer
+        ("2030-01-07 09:00", "2030-01-07", None, True),  # una nota de mañana tampoco vale
+        ("2030-01-07 09:00", None, None, True),  # sin nota ni semana tipo
+        ("2030-03-01 09:00", "2030-02-28", None, None),  # fuera del bloque: sin plan
+    ],
+)
+def test_sin_semana_tipo_el_entreno_de_hoy_sale_de_la_nota_si_es_de_hoy(
+    now, note_day, planned, unknown
+):
+    """Pilla `hoy_plan` usado sin mirar su fecha (versión incorrecta 1) y «desconocido» tratado
+    como «sin plan» (versión incorrecta 2). Valores a mano: la nota con `ayer.fecha` 6-ene es la
+    del lunes 7-ene."""
+    foto = new_snapshot(now, note_day)
+    assert (foto.planned_today, foto.planned_today_unknown) == (planned, unknown)
+
+
+def test_la_semana_tipo_manda_sobre_la_nota():
+    data = invented()
+    data["operativa_estado"] = {"hoy_plan": "Otra cosa", "ayer": {"fecha": "2030-01-06"}}
+    foto = snapshot_of(data)
+    assert (foto.planned_today, foto.planned_today_unknown) == ("Empuje · fuerza", None)
+
+
+@pytest.mark.parametrize(
+    ("now", "unknown"),
+    [
+        ("2030-01-07 09:00", None),  # nota de hoy: día sin sesión, se sabe que no hay plan
+        ("2030-01-08 09:00", True),  # nota de ayer: desconocido, como cualquier nota de otro día
+    ],
+)
+def test_una_nota_con_hoy_plan_nulo_es_un_dia_sin_sesion(now, unknown):
+    """APEX escribe `PLAN_SEMANAL.get(weekday)`: `null` es un día sin sesión en su semana tipo
+    (ajuste de la revisión). Pilla `hoy_plan: str`, que rompería la nota entera."""
+    data = invented_new()
+    data["operativa_estado"]["hoy_plan"] = None
+    parsed = parse_apex(data)
+    assert not isinstance(parsed, str)
+    assert parsed[1] == ()
+    foto = build_snapshot(parsed[0], madrid(now), MADRID, parsed[1])
+    assert (foto.planned_today, foto.planned_today_unknown, foto.broken_parts) == (
+        None,
+        unknown,
+        (),
+    )
+
+
+def test_una_nota_en_blanco_es_desconocido():
+    foto = new_snapshot("2030-01-07 09:00", plan="  ")
+    assert (foto.planned_today, foto.planned_today_unknown) == (None, True)
+
+
+def test_el_dia_de_la_nota_se_cuenta_en_la_zona_de_la_configuracion():
+    """A las 00:30 del martes en Madrid son las 23:30 del lunes en UTC: la nota con `ayer.fecha`
+    del lunes es la del martes. Pilla el día de la nota en UTC (versión incorrecta 5)."""
+    data = invented_new()
+    data["meta"]["ultima_actualizacion"] = "2030-01-08 00:20:00"
+    data["operativa_estado"]["ayer"]["fecha"] = "2030-01-07"
+    foto = snapshot_of(data, "2030-01-08 00:30")
+    assert (foto.planned_today, foto.planned_today_unknown) == ("Pierna · fuerza", None)
+
+
+@pytest.mark.parametrize(
+    ("data", "now", "tomorrow", "unknown"),
+    [
+        (invented, "2030-01-07 21:30", "Movilidad", False),
+        (invented_new, "2030-01-07 21:30", None, True),  # sin semana tipo no se sabe
+        (invented_new, "2030-02-28 21:30", None, False),  # mañana ya está fuera del bloque
+    ],
+)
+def test_el_entreno_de_manana_solo_sale_de_la_semana_tipo(data, now, tomorrow, unknown):
+    """La nota no dice nada de mañana: sin semana tipo, desconocido y fuera del modelo."""
+    foto = snapshot_of(data(), now)
+    assert (foto.planned_tomorrow, foto.planned_tomorrow_unknown) == (tomorrow, unknown)
+    assert "planned_tomorrow" not in foto.to_json()
+
+
+def test_el_desconocido_solo_llega_al_modelo_cuando_lo_es():
+    """Haiku ve el campo nuevo solo cuando no se sabe el entreno; las partes rotas, nunca."""
+    known = json.loads(new_snapshot("2030-01-07 09:00").to_json())
+    unknown = json.loads(new_snapshot("2030-01-08 09:00").to_json())
+    assert "planned_today_unknown" not in known
+    assert unknown["planned_today_unknown"] is True
+    assert set(unknown) - set(known) == {"planned_today_unknown"}
+    broken = build_snapshot(
+        ApexData.model_validate(invented_new()), madrid("2030-01-07 09:00"), MADRID, ("plan",)
+    )
+    assert "broken_parts" not in broken.to_json()
+
+
+# --- La lectura por partes (fix #60) ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("document", "code"),
+    [
+        (None, "invalid_format:root"),
+        ([], "invalid_format:root"),
+        ({}, "invalid_format:meta"),
+        ({"v2": {}, "biometricos": {}}, "invalid_format:meta"),  # lo opcional solo no es APEX
+    ],
+)
+def test_sin_ninguna_parte_legible_no_hay_datos_sino_un_codigo(document, code):
+    assert parse_apex(document) == code
+
+
+def test_las_partes_opcionales_pueden_faltar_sin_estar_rotas():
+    data = invented_new()
+    del data["operativa_estado"]
+    del data["biometricos"]
+    parsed = parse_apex(data)
+    assert not isinstance(parsed, str)
+    assert parsed[1] == ()
+
+
+@pytest.mark.parametrize("part", ["meta", "plan", "entrenamientos", "objetivos"])
+def test_una_parte_obligatoria_ausente_o_nula_esta_rota(part):
+    for value in ("ausente", None):
+        data = invented_new()
+        if value == "ausente":
+            del data[part]
+        else:
+            data[part] = None
+        parsed = parse_apex(data)
+        assert not isinstance(parsed, str)
+        assert parsed[1] == (part,)
+        assert getattr(parsed[0], part) is None
+
+
+def test_varias_partes_rotas_salen_en_el_orden_de_siempre():
+    data = invented_new()
+    data["objetivos"] = "nada"
+    data["meta"] = 3
+    parsed = parse_apex(data)
+    assert not isinstance(parsed, str)
+    assert parsed[1] == ("meta", "objetivos")
 
 
 # --- El entreno de hoy: tres estados ---------------------------------------------------------
@@ -304,6 +474,31 @@ def test_las_secciones_usadas_son_obligatorias(missing):
     with pytest.raises(ValidationError) as caught:
         ApexData.model_validate(data)
     assert caught.value.errors()[0]["loc"] == (missing,)
+
+
+def test_la_semana_tipo_y_la_nota_son_opcionales_en_el_contrato():
+    data = invented()
+    del data["plan"]["estructura_semanal"]
+    assert ApexData.model_validate(data).plan is not None
+    assert ApexData.model_validate(invented_new()).operativa_estado is not None
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (["operativa_estado", "hoy_plan"], 3),
+        (["operativa_estado", "ayer", "fecha"], "2030-01-06T00:00"),
+        (["operativa_estado", "ayer"], "2030-01-06"),
+    ],
+)
+def test_la_nota_con_otro_tipo_rompe_el_contrato(path, value):
+    data = invented_new()
+    target = data
+    for step in path[:-1]:
+        target = target[step]
+    target[path[-1]] = value
+    with pytest.raises(ValidationError):
+        ApexData.model_validate(data)
 
 
 def test_lo_que_no_se_usa_puede_cambiar_sin_romper_nada():

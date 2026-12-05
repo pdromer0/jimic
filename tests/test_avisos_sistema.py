@@ -33,6 +33,15 @@ def test_uno_por_tipo_y_dia(conn):
     assert kinds(conn, DAY) == ["api_down", "source_down"]
 
 
+def test_la_parte_de_apex_tiene_su_propio_aviso_del_dia(conn):
+    """Pilla la migración 0011 sin aplicar: el CHECK rechazaría `apex_part`, y con un solo tipo
+    la parte rota taparía una fuente caída (decisión 161)."""
+    assert detect(conn, "apex_part", DAY, MOMENT, "objetivos,operativa_estado")
+    assert detect(conn, "source_down", DAY, MOMENT, "calendar:auth")
+    assert not detect(conn, "apex_part", DAY, MOMENT, "plan")
+    assert kinds(conn, DAY) == ["apex_part", "source_down"]
+
+
 def test_el_del_presupuesto_es_uno_al_mes(conn):
     assert detect(conn, "budget", date(2030, 1, 3), MOMENT)
     assert not detect(conn, "budget", date(2030, 1, 31), MOMENT)

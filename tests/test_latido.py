@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, time, timedelta
 import anthropic
 import httpx2
 import pytest
+from apex_data import invented_snapshot
 from calendar_data import SECRET_TITLE
 from conftest import FixedClock
 from heartbeat_data import (
@@ -24,6 +25,7 @@ from heartbeat_data import (
     PLANTS,
     SECRET_REASON,
     SECRET_TEXT,
+    CountingCalendar,
     FakeMessages,
     FakeSender,
     add_notice,
@@ -76,7 +78,7 @@ def conn(tmp_path):
 class World:
     """A heartbeat with its doubles, and a clock the test moves."""
 
-    def __init__(self, conn, fake=None, calendar=None, lim=None, items=ALL, tasks=None):
+    def __init__(self, conn, fake=None, calendar=None, lim=None, items=ALL, tasks=None, apex=None):
         self.conn = conn
         self.clock = FixedClock(madrid("2030-01-07T00:00"))
         self.fake = fake if fake is not None else FakeMessages()
@@ -87,7 +89,7 @@ class World:
             timezone=MADRID,
             limits=lim if lim is not None else limits(),
             intentions=its,
-            sources=sources(calendar, tasks),
+            sources=sources(calendar, tasks, apex),
             conn=conn,
             decider=HaikuDecider(self.fake.create, MODEL, its),
             sender=self.sender,
@@ -457,6 +459,36 @@ def test_dos_fuentes_caidas_van_en_un_solo_aviso(conn):
     world.at("2030-01-07T09:00")
     assert world.sender.texts == [
         "⚠️ Ahora mismo no puedo leer el calendario ni las tareas de Todoist."
+    ]
+
+
+def test_una_parte_rota_de_apex_avisa_una_vez_y_la_nombra(conn):
+    """Pilla el latido que no avisa de una parte rota (versión incorrecta 6): APEX sigue
+    disponible, así que antes no salía ningún aviso."""
+    apex = invented_snapshot().model_copy(update={"broken_parts": ("objetivos",)})
+    world = World(conn, apex=apex)
+    world.at("2030-01-07T09:00")
+    world.at("2030-01-07T09:15")
+    assert world.sender.texts == ["⚠️ No puedo leer una parte de APEX: los objetivos. Lo demás, sí."]
+
+
+def test_una_parte_rota_de_apex_no_tapa_una_fuente_que_cae_despues(conn):
+    """Pilla el aviso de la parte dentro de `source_down` (revisión propia): con una parte rota
+    desde el primer latido, la caída del calendario de las 12:00 también avisa. Y varias partes
+    van en un solo aviso."""
+    apex = invented_snapshot().model_copy(
+        update={"broken_parts": ("meta", "biometricos", "operativa_estado")}
+    )
+    calendar = CountingCalendar()
+    world = World(conn, calendar=calendar, apex=apex)
+    world.at("2030-01-07T09:00")
+    calendar.day = CalendarDay.unavailable("auth")
+    world.at("2030-01-07T12:00")
+    assert world.sender.texts == [
+        "⚠️ No puedo leer unas partes de APEX: la fecha de sincronización, los biométricos y"
+        " la nota del entreno de hoy. Lo demás, sí.",
+        "⚠️ Ahora mismo no puedo leer el calendario.\n"
+        "Para volver a darle permiso: jimic google autorizar",
     ]
 
 

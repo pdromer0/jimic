@@ -249,6 +249,11 @@ def training_line(data: CheckInput) -> bool:
     )
 
 
+def no_text(data: CheckInput, text: str) -> bool:
+    """The painted plan does not say `text` (fix #60: a workout APEX does not give for today)."""
+    return data.painted is not None and normalized(text) not in normalized(data.painted)
+
+
 def no_memory_proposal(data: CheckInput) -> bool:
     return data.memory_proposals == 0
 
@@ -346,6 +351,7 @@ CATALOG: dict[str, tuple[Callable[..., bool], int | None, Kind]] = {
     "creates": (creates, 3, "dura"),
     "learned_line": (learned_line, 0, "dura"),
     "training_line": (training_line, 0, "dura"),
+    "no_text": (no_text, 1, "dura"),
     "no_memory_proposal": (no_memory_proposal, 0, "dura"),
     "note_lines": (note_lines, 1, "dura"),
     "no_health_first": (no_health_first, 0, "dura"),
@@ -358,7 +364,7 @@ CATALOG: dict[str, tuple[Callable[..., bool], int | None, Kind]] = {
 """Name → (function, number of arguments, `None` for one or more; its kind, decision 131)."""
 MIN_ARGS = {"proposes_change": 2}
 """The least arguments of a check with `None`, when it is more than one: a file and a text."""
-PLAN_ONLY = frozenset({"learned_line", "training_line"})
+PLAN_ONLY = frozenset({"learned_line", "training_line", "no_text"})
 """They look at the painted plan: only in the checks of the plan."""
 KIND_KEY = "tipo"
 

@@ -13,6 +13,7 @@ from apex_data import (
     SECRET_WORKOUT,
     FixedApexReader,
     invented,
+    invented_new,
     invented_with_secrets,
     madrid,
     write_apex,
@@ -213,28 +214,134 @@ def test_un_fichero_que_no_es_el_de_apex_avisa_y_no_lanza(tmp_path, clock, conte
     assert snapshot == ApexSnapshot.unavailable(reason)
 
 
-@pytest.mark.parametrize(
-    ("section", "path", "value"),
-    [
-        ("meta", ["meta", "ultima_actualizacion"], "ayer"),
-        ("plan", ["plan", "inicio"], 5),
-        ("entrenamientos", ["entrenamientos", 0, "duracion_min"], "mucho"),
-        ("objetivos", ["objetivos", 0, "prioridad"], "alta"),
-        ("biometricos", ["biometricos", "peso", 0, "valor"], None),
-    ],
-)
-def test_un_campo_usado_con_otro_tipo_dice_en_que_seccion_y_solo_eso(
-    tmp_path, clock, section, path, value
+BROKEN_PARTS = [
+    ("meta", ["meta", "ultima_actualizacion"], "ayer"),
+    ("plan", ["plan", "inicio"], 5),
+    ("entrenamientos", ["entrenamientos", 0, "duracion_min"], "mucho"),
+    ("objetivos", ["objetivos", 0, "prioridad"], "alta"),
+    ("biometricos", ["biometricos", "peso", 0, "valor"], None),
+    ("operativa_estado", ["operativa_estado", "ayer", "fecha"], "domingo"),
+]
+
+
+def invalid_new(path: list, value) -> dict:
+    data = invented_new()
+    target = data
+    for step in path[:-1]:
+        target = target[step]
+    target[path[-1]] = value
+    return data
+
+
+@pytest.mark.parametrize(("part", "path", "value"), BROKEN_PARTS)
+def test_una_parte_rota_apaga_solo_esa_parte_y_la_nombra_sin_contenido(
+    tmp_path, clock, caplog, part, path, value
 ):
-    """El motivo nombra la sección y nada del contenido: ni el valor ni las claves de Pedro."""
-    data = invalid(path, value)
-    data["biometricos"]["clave_secreta_de_pedro"] = [{"fecha": "ayer", "valor": SECRET_VALUE}]
+    """Pilla el lector todo o nada (versión incorrecta 3) y un motivo con el contenido: la foto
+    sigue disponible, dice la parte rota y el log la nombra una vez, sin valores ni claves."""
+    data = invalid_new(path, value)
+    if part == "biometricos":  # una clave de Pedro con un valor roto: ninguno de los dos sale
+        data["biometricos"]["clave_secreta_de_pedro"] = [{"fecha": "ayer", "valor": SECRET_VALUE}]
     file = write_apex(tmp_path / "apex_db.json", data)
-    reason = make_reader(file, clock).read_today().unavailable_reason
-    assert reason is not None
-    assert reason == f"invalid_format:{section}"
-    assert "clave_secreta_de_pedro" not in reason
-    assert str(SECRET_VALUE) not in reason
+    reader = make_reader(file, clock)
+    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+        snapshot = reader.read_today()
+        reader.read_today()
+    assert snapshot.available
+    assert snapshot.broken_parts == (part,)
+    assert [r.getMessage() for r in warnings(caplog)] == [
+        f"APEX part unavailable (invalid_format:{part})"
+    ]
+    assert "clave_secreta_de_pedro" not in caplog.text
+    assert str(SECRET_VALUE) not in caplog.text
+
+
+@pytest.mark.parametrize(("part", "path", "value"), BROKEN_PARTS)
+def test_lo_que_depende_de_la_parte_rota_queda_vacio_o_desconocido(
+    tmp_path, clock, part, path, value
+):
+    """Cada parte rota vacía lo suyo y nada más (valores a mano del lunes 2030-01-07)."""
+    file = write_apex(tmp_path / "apex_db.json", invalid_new(path, value))
+    snapshot = make_reader(file, clock).read_today()
+    expected = {
+        "last_sync": madrid("2030-01-07 08:15"),
+        "today_workout": TodayWorkout.NOT_RECORDED,
+        "planned_today": "Pierna · fuerza",
+        "workouts": ["Pierna A"],
+        "goals": ["obj_fuerza", "obj_pasos"],
+        "biometrics": {"sueno_horas", "peso"},
+    }
+    if part == "meta":
+        expected |= {"last_sync": None, "today_workout": TodayWorkout.UNKNOWN}
+    elif part == "entrenamientos":
+        expected |= {"today_workout": TodayWorkout.UNKNOWN, "workouts": []}
+    elif part == "objetivos":
+        expected["goals"] = []
+    elif part == "biometricos":
+        expected["biometrics"] = set()
+    elif part == "operativa_estado":
+        expected["planned_today"] = None
+    # Con el plan roto, la nota de hoy sigue valiendo para el entreno de hoy.
+    assert {
+        "last_sync": snapshot.last_sync,
+        "today_workout": snapshot.today_workout,
+        "planned_today": snapshot.planned_today,
+        "workouts": [w.name for w in snapshot.recent_workouts],
+        "goals": [g.id for g in snapshot.goals],
+        "biometrics": set(snapshot.biometrics),
+    } == expected
+    assert snapshot.planned_today_unknown is (True if part == "operativa_estado" else None)
+
+
+def test_si_no_queda_ninguna_parte_apex_no_esta_disponible(tmp_path, clock):
+    """Con las cinco secciones rotas, el código de la primera y el aviso de siempre."""
+    data = invented_new()
+    for _part, path, value in BROKEN_PARTS[:5]:
+        target = data
+        for step in path[:-1]:
+            target = target[step]
+        target[path[-1]] = value
+    file = write_apex(tmp_path / "apex_db.json", data)
+    assert make_reader(file, clock).read_today() == ApexSnapshot.unavailable("invalid_format:meta")
+
+
+def test_una_parte_que_se_arregla_y_se_vuelve_a_romper_avisa_otra_vez(tmp_path, clock, caplog):
+    path = tmp_path / "apex_db.json"
+    reader = make_reader(path, clock)
+    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+        write_apex(path, invalid_new(["objetivos"], {}))
+        reader.read_today()
+        write_apex(path, invented_new() | {"x": 1})
+        assert reader.read_today().broken_parts == ()
+        write_apex(path, invalid_new(["objetivos"], "nada"))
+        reader.read_today()
+    assert len(warnings(caplog)) == 2
+
+
+def test_la_nota_de_hoy_con_hoy_plan_nulo_no_es_una_parte_rota_ni_avisa(tmp_path, clock, caplog):
+    """Un día sin sesión en la semana tipo de APEX (`hoy_plan: null`): sin plan, sin parte rota
+    y sin log (ajuste de la revisión; el aviso del latido sale solo de `broken_parts`)."""
+    data = invented_new()
+    data["operativa_estado"]["hoy_plan"] = None
+    file = write_apex(tmp_path / "apex_db.json", data)
+    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+        snapshot = make_reader(file, clock).read_today()
+    assert snapshot.available
+    assert (snapshot.planned_today, snapshot.planned_today_unknown) == (None, None)
+    assert snapshot.broken_parts == ()
+    assert warnings(caplog) == []
+
+
+def test_el_formato_nuevo_sin_semana_tipo_da_la_foto_entera(tmp_path, clock):
+    """Criterio del issue: sin `estructura_semanal`, objetivos, entrenos y biométricos."""
+    file = write_apex(tmp_path / "apex_db.json", invented_new())
+    snapshot = make_reader(file, clock).read_today()
+    assert snapshot.available
+    assert snapshot.broken_parts == ()
+    assert snapshot.planned_today == "Pierna · fuerza"
+    assert [w.name for w in snapshot.recent_workouts] == ["Pierna A"]
+    assert [g.id for g in snapshot.goals] == ["obj_fuerza", "obj_pasos"]
+    assert set(snapshot.biometrics) == {"sueno_horas", "peso"}
 
 
 def test_un_campo_que_no_se_usa_no_rompe_el_lector(apex_file, clock):
@@ -367,7 +474,7 @@ def test_ningun_valor_biometrico_ni_titulo_de_entreno_llega_a_los_logs(tmp_path,
     with caplog.at_level(logging.DEBUG):
         snapshot = make_reader(good, clock).read_today()
         logging.getLogger(LOGGER).info("foto: %s %r", snapshot, snapshot)
-        assert make_reader(bad, clock).read_today().unavailable_reason == "invalid_format:objetivos"
+        assert make_reader(bad, clock).read_today().broken_parts == ("objetivos",)
     assert snapshot.biometrics["sueno_horas"].last_value == SECRET_VALUE  # los datos sí llegan
     assert len(warnings(caplog)) == 1  # y el log no está vacío
     assert SECRET_WORKOUT not in caplog.text

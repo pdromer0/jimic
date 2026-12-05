@@ -29,8 +29,8 @@ TABLES = {
     "key_task_marks",
     "task_moves",
 }
-LATEST = 10
-"""La última migración del paquete (0010, la del cierre del día)."""
+LATEST = 11
+"""La última migración del paquete (0011, la del aviso de una parte de APEX)."""
 
 
 def table_names(conn: sqlite3.Connection) -> set[str]:

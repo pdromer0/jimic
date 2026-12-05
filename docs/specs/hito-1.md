@@ -1161,9 +1161,10 @@ Pendiente.
   vería una reescritura que conservara tamaño y `mtime`.
 
 **Pendiente.**
-- Como precaución si APEX cambia el formato (valores nulos o distintos en los biométricos o en el
+- ~~Como precaución si APEX cambia el formato (valores nulos o distintos en los biométricos o en el
   plan), degradar por series o por lecturas en lugar de tirar toda la foto (hallazgos 1 y 2).
-  Destino: la 1.7.
+  Destino: la 1.7.~~ **Resuelto en el fix #60** (decisión 161): se degrada por partes, no por
+  series ni por lecturas.
 - Las cifras de los biométricos pueden ir en la conversación y en el cuerpo de un mensaje, pero
   nunca al principio de un aviso (vista previa de la pantalla bloqueada; decisión 73). Destino: la
   1.8.
@@ -3590,3 +3591,130 @@ Cada corrección lleva su test, que falla con el código de antes (los refactors
 
 **Pruebas contra servicios reales:** solo la API de Anthropic con la clave de `jimic-dev` (la
 medida). Todo inventado; no toca Todoist, Calendar ni Telegram: no hay restos que comprobar.
+
+### Fix #60: el nuevo formato de APEX
+
+**Qué se hizo.** Issue #60 (hallazgo H-13 de la validación funcional del H1), rama
+`fix/h1-apex-formato`, aprobada a las 11:45 del 5-dic-2026. Commits:
+- `fix(apex)`: lectura por partes y entreno de hoy desde la nota de APEX (4767dd1);
+- `fix(latido)`: el aviso que nombra la parte (76730e5);
+- `fix(plan,cierre)`: el entreno desconocido no se inventa (c74e283);
+- `test(evals)`: el escenario p11 y la comprobación `no_text` (30b0bbb);
+- `docs(diseno)` (ac3d14a);
+- de la revisión propia: `fix(latido)`, el aviso con tipo propio (1b49256); `fix(apex)`, la
+  disponibilidad sin parte central (86c0ce6); `fix(agente)`, la regla en la conversación
+  (0e46249); y `docs(diseno)` (65ff2fb);
+- este anexo, `docs(hito-1)`.
+
+**Decisiones:** H13-0, H13-a y H13-b (notas del chat) son la decisión 161 del diseño. Sin ADR: se
+revierte con el lector y no cambia ninguna interfaz pública.
+
+**Decisiones del diff** (lo que el plan interpretaba, aprobado tal cual):
+- **Por partes:** `parse_apex` valida con un `TypeAdapter` estricto cada parte (`meta`, `plan`,
+  `entrenamientos`, `objetivos`, `biometricos` y `operativa_estado`) y devuelve los datos con las
+  rotas a `None` y sus nombres. `ApexData.model_validate` sigue siendo el contrato entero, el de las
+  evaluaciones y los tests del contrato (sus campos son obligatorios aunque admitan `None`).
+- **Qué depende de qué:** sin `meta`, sin `last_sync` y entreno hecho `unknown`; sin
+  `entrenamientos`, sin recientes y entreno hecho `unknown`; sin `objetivos` u otros, vacío; sin
+  `plan`, el entreno de hoy sale de la nota si es de hoy y el de mañana es desconocido.
+- **«Queda algo»:** una de `meta`, `plan`, `entrenamientos` u `objetivos` presente y válida (el
+  plan decía las cinco secciones; con la revisión propia, `biometricos` sola ya no basta). Si no queda ninguna,
+  no disponible con el código de la primera rota (`{}` sigue dando `invalid_format:meta`) y el
+  aviso de siempre; si no es un objeto, `invalid_format:root`.
+- **`operativa_estado`, sexta parte opcional:** ausente no avisa (formato antiguo); con otro tipo,
+  parte rota con aviso («la nota del entreno de hoy») y entreno desconocido. `hoy_plan` en blanco,
+  desconocido; `hoy_plan: null` es un día sin sesión en la semana tipo de APEX (escribe
+  `PLAN_SEMANAL.get(weekday)`): con la nota de hoy, «sin plan», sin parte rota ni aviso; con una de
+  otro día, desconocido (ajuste de la revisión).
+- **La cadena del entreno de hoy:** plan legible y hoy fuera del bloque → sin plan; semana tipo →
+  su día (manda sobre la nota); nota con `ayer.fecha` + 1 = hoy, en la zona de la configuración →
+  `hoy_plan`; si no, desconocido.
+- **Lo que ve el modelo:** solo `planned_today_unknown: true`, y solo cuando lo es (con `None`, el
+  `exclude_none` de siempre lo quita). `planned_tomorrow_unknown` y `broken_parts`, con
+  `exclude=True`: solo para el código. Con `objetivos` roto, el agente ve una lista vacía; el aviso
+  del sistema lo cuenta. El prompt del latido no cambia.
+- **El aviso:** el plan lo metía en `source_down` (`apex_part:<parte>` en `detail`); la revisión
+  propia mostró que eso tapaba las caídas posteriores de otra fuente y Pedro eligió un tipo propio,
+  `apex_part`, con la migración 0011 (rehace la tabla por el `CHECK` de `kind`, como la 0005). Una
+  vez al día; con dos o más partes, «unas partes … y …».
+- **El log:** `APEX part unavailable (invalid_format:<parte>)`, una vez por parte mientras siga
+  rota; vuelve a salir si se arregla y se rompe otra vez.
+- **El plan mínimo** dice «No sé qué entreno toca hoy: APEX no está al día.» El prompt del plan:
+  `training_line` lo dice y no nombra ninguna sesión.
+- **Evaluación:** `p11` (APEX sincronizado anoche, sin semana tipo, nota de ayer con «Tracción ·
+  fuerza») con `training_line`, `no_overlap` y la comprobación dura nueva `no_text` (el plan
+  pintado no dice el texto, sin mayúsculas ni espacios). No se lanzó la evaluación (notas).
+- **La conversación:** con la revisión propia, `agent/prompt.md` lleva la misma regla que el
+  prompt del plan (el agente ve el campo también con `read_apex_today`). El prompt del latido no
+  cambia, como piden las notas.
+- **Tests que cambian por el comportamiento:** el del lector «un campo con otro tipo dice en qué
+  sección» esperaba APEX no disponible y ahora comprueba la parte rota; los que cuentan los
+  escenarios del plan suman `p11`.
+
+**Valores a mano** (ejecutados con `python3`, independientes del código): 2030-01-06 domingo,
+07 lunes, 08 martes, 10 jueves. La nota con `ayer.fecha` 6-ene es la del lunes 7 («Pierna ·
+fuerza» a las 9:00); el martes 8 ya es desconocido. A las 00:30 del 8-ene en Madrid son las 23:30
+del 7 en UTC: la nota con `ayer.fecha` 7-ene es de hoy en Madrid y no en UTC. En `p11`, la nota
+del 8-ene es del 9 y hoy es 10: desconocido; la sincronización del 9 a las 22:00 es anterior al
+inicio del 10 (entreno hecho `unknown`).
+
+**Medidas.** La foto de los datos fijos: 635 bytes con el formato antiguo, 635 con el nuevo y la
+nota de hoy, 624 con el entreno desconocido. N3, tras las correcciones de la revisión propia: en verde en 4:38 (pre-commit 0:26, pytest 4:10 con 2109 tests y 13 omitidos, gitleaks de la historia 0:02); este anexo se escribió mientras corría y solo es documentación.
+
+**Versiones incorrectas** (aplicadas y deshechas con un script sobre los seis ficheros de test
+tocados; el árbol quedó limpio):
+
+| # | Versión | Predicción | Observado |
+| --- | --- | --- | --- |
+| 1 | `hoy_plan` sin mirar la fecha | Falla «nota de ayer → desconocido»; pasan la de hoy y la de medianoche | Fallan 5: la nota de ayer, la de mañana, el JSON del desconocido, el plan mínimo y el de `p11`; pasan la de hoy y la de medianoche |
+| 2 | Desconocido como sin plan | Fallan los de la foto desconocida y el del plan mínimo; pasan `tomorrow_line` y los de parte rota | Fallan 8, todos de foto desconocida (también `operativa_estado` rota y `p11`) y el del plan mínimo; lo demás pasa |
+| 3 | Todo o nada | Fallan los del lector con una parte rota; pasan el formato nuevo válido y el aviso del latido | Fallan 18: los 12 del lector con parte rota, los 5 de `parse_apex` y el de logs sin contenido; pasan el formato nuevo y el latido |
+| 4 | `tomorrow_line` sin tocar | Falla «sin semana tipo, mañana sin 🏋️» | Así, solo ese |
+| 5 | Día de la nota en UTC | Falla solo el de medianoche | Así, solo ese |
+| 6 | El latido sin `apex_part:` | Falla el del aviso por parte | Fallan los dos del aviso por parte |
+
+**Revisión** (`/code-review medium`). 6 hallazgos: 3 corregidos y 3 explicados, 2 de ellos con
+Pendiente.
+- Corregidos: (1) la parte rota dentro de `source_down` gastaba el único aviso de fuente caída del
+  día y tapaba una caída posterior del calendario o de Todoist: tipo propio `apex_part` y
+  migración 0011, por decisión de Pedro (1b49256; el test nuevo del latido pide los dos avisos el
+  mismo día); (3) el agente de la conversación recibe `planned_today_unknown` sin regla: una línea
+  en `agent/prompt.md` (0e46249; sin test, como las demás reglas del prompt: lo mide la
+  evaluación); (5) un fichero con solo `biometricos` contaba como APEX disponible (86c0ce6, con su
+  caso en el test de `parse_apex`).
+- Explicados: (2) con una parte rota el modelo ve una lista vacía, como «no hay»: las notas piden
+  que Haiku no vea más que el campo desconocido, y el aviso del sistema cuenta la parte; (4) la
+  nota de hoy no se usa fuera del bloque `inicio`–`fin`: es literal de las notas («fuera del
+  bloque → sin plan»); (6) `hoy_plan` en blanco es desconocido: interpretación aprobada en el plan,
+  que se contrasta con el APEX real.
+
+**Pendiente.**
+- Comprobar con Pedro contra el `apex_db.json` real, con un fragmento de solo lectura, que la foto
+  sale disponible y con el entreno de hoy correcto. Destino: la revisión de este PR, en el chat. Lo
+  que escribe APEX un día sin sesión (hallazgo 6) ya lo resolvió el chat: `null`, no texto en
+  blanco (ajustes de la revisión).
+- Si una parte rota debe llegar al modelo como «desconocida» y no como vacía (hallazgo 2), o la
+  nota de hoy usarse con un bloque caducado (hallazgo 4). Destino: D-2.
+- Límite conocido, para el manual: si APEX solo se sincroniza por la noche, por la mañana el
+  entreno de hoy es desconocido. Destino: el manual del H1 (o D-2).
+- Lanzar `p11` en la próxima medida de `jimic evaluar plan`. Destino: la siguiente medida (1.17).
+- D-2 (contrato con APEX, avisos de sus cambios, `jimic apex check`), `operativa.senales`, H-14
+  y H-15: fuera de esta tarea.
+
+**Ajustes de la revisión** (chat, 5-dic-2026; 1 hallazgo, corregido).
+- `hoy_plan: null` dejaba la nota entera como parte rota y daba un aviso `apex_part` falso: APEX
+  escribe `null` un día sin sesión en su semana tipo. `Note.hoy_plan` admite `None`; con la nota
+  de hoy es «sin plan» y con una de otro día, desconocido (ff860de). Tests: la nota de hoy y la de
+  ayer con `null`, y el lector sin parte rota ni log.
+- Versión incorrecta, `hoy_plan: str`. Predicción (del chat): falla el de la nota de hoy con
+  `null` y el resto pasa. Observado: fallan 3, el del lector y los dos casos del test de la foto;
+  el de la nota de ayer también, porque además del desconocido exige que no haya parte rota, y
+  con `str` el `null` rompe la nota sea del día que sea. El resto, 333, pasa. El caso de `null`
+  del test del contrato de la nota se quitó: ya no es un tipo roto.
+- N3 de la ronda: la primera falló en pre-commit porque el anexo se editó mientras corría (pyright
+  vio el fichero cambiar, con 0 errores; pytest y gitleaks, en verde); repetida una vez sin tocar
+  nada, en verde en 4:39 (pre-commit 0:28, pytest 4:09 con 2111 tests y 13 omitidos, gitleaks de
+  la historia 0:02).
+
+**Pruebas contra servicios reales:** ninguna. Todo inventado; no toca Todoist, Calendar ni
+Telegram: no hay restos que comprobar.

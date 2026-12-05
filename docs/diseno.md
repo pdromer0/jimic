@@ -857,13 +857,18 @@ las dos: el fichero dice cómo están las cosas ahora; `changes`, cómo se lleg�
 - **Un lector con dos implementaciones** detrás de la misma interfaz: el fichero local
   sincronizado, en desarrollo, y la API de Drive con el permiso `drive.file`, en el VPS (decisión
   29, sección 9.3). Los tests usan una tercera implementación con datos fijos.
-- **Contrato** (tarea 1.6): el lector valida solo los campos que usa y el resto del fichero se
-  ignora. Un campo usado con otro tipo, o ausente si es obligatorio, rompe el contrato; uno que
-  JimiC no lee puede cambiar sin romper nada. En desarrollo se lee por la ruta local `RUTA_APEX`.
+- **Contrato** (tarea 1.6; por partes desde el fix #60, decisión 161): el lector valida solo los
+  campos que usa y el resto del fichero se ignora. Cada parte (`meta`, `plan`, `entrenamientos`,
+  `objetivos`, `biometricos` y `operativa_estado`) se valida por separado: un campo usado con
+  otro tipo, o una parte obligatoria ausente, rompe **esa parte**, y solo se vacía lo que depende
+  de ella; uno que JimiC no lee puede cambiar sin romper nada. En desarrollo se lee por la ruta
+  local `RUTA_APEX`. APEX cambió de formato el 1-dic-2026 y JimiC lee los dos.
 
   | Dato | Dónde está en `apex_db.json` |
   | --- | --- |
-  | Entreno previsto hoy | `plan.estructura_semanal["0"…"6"]`, donde `"0"` es el lunes (`date.weekday()`), dentro de `plan.inicio`–`plan.fin` (ambos incluidos); fuera del bloque, o sin la clave del día, «sin plan». `plan` es obligatorio |
+  | Bloque del plan | `plan.inicio`–`plan.fin` (`AAAA-MM-DD`, ambos incluidos); fuera del bloque, «sin plan». `plan` es obligatorio |
+  | Entreno previsto hoy | Por este orden: `plan.estructura_semanal["0"…"6"]` (formato anterior al 1-dic-2026; `"0"` es el lunes, `date.weekday()`; sin la clave del día, «sin plan»); si no está, `operativa_estado.hoy_plan` (`null`: día sin sesión, «sin plan»), solo si `operativa_estado.ayer.fecha` + 1 día es hoy en la zona de la configuración; si no, «desconocido» (`planned_today_unknown`, lo único nuevo que ve el modelo), que no es «sin plan». `operativa_estado` es opcional |
+  | Entreno previsto mañana | Solo `plan.estructura_semanal`; sin ella, desconocido y «🔮 Mañana» no lleva 🏋️. Ninguna otra parte del formato nuevo lo da (`horizonte` no tiene la semana; `operativa.senales` va por sesión, sin día) |
   | Entrenos | `entrenamientos[]`: `fecha` (`AAAA-MM-DD`), `tipo`, `nombre`, `duracion_min` (número) |
   | Objetivos | `objetivos[]`: `id`, `desc`, `meta`, `prioridad` (entero), `estado`, `progreso_pct` (opcional). Cuentan los de `estado` «en curso» |
   | Biométricos | `biometricos.<serie>[]`: `fecha`, `valor` (número); opcional, y las series no tienen por qué estar al día |
@@ -877,13 +882,22 @@ las dos: el fichero dice cómo están las cosas ahora; `changes`, cómo se lleg�
   día); los entrenos de los últimos 7 días (hoy y los 6 anteriores); los objetivos en curso por
   `prioridad` (1 es la más alta); de cada serie biométrica, el último valor con su fecha y la
   media de las lecturas de los últimos 7 días; y la hora de la última sincronización.
-- **Si falla** (fichero ausente o ilegible, de más de 10 MiB, JSON roto o un campo usado con otro
-  tipo): la foto dice «APEX no disponible» con un código (`file_missing`, `file_unreadable`,
+- **Si falla** (fichero ausente o ilegible, de más de 10 MiB, JSON roto, o ninguna parte con datos
+  legible): la foto dice «APEX no disponible» con un código (`file_missing`, `file_unreadable`,
   `file_too_large`, `invalid_json`, `invalid_format:<sección>`), solo el tipo y nunca el contenido;
   JimiC sigue sin ese dato y lo avisa **una vez** en el log, y otra si se recupera y vuelve a
-  fallar. El aviso por Telegram llega con las tareas 1.7 y 1.8.
+  fallar, y por Telegram con el aviso de fuente caída (1.8).
+- **Si falla una parte** (decisión 161): la foto sigue disponible y lo que depende de la parte
+  queda vacío o desconocido (sin `meta` o sin `entrenamientos`, el entreno hecho hoy es
+  `unknown`; sin `plan`, el entreno previsto sale de la nota o es desconocido). El log dice
+  `invalid_format:<parte>` una vez mientras siga rota, y el latido avisa una vez al día con texto
+  fijo y su propio tipo de aviso (`apex_part`): «⚠️ No puedo leer una parte de APEX: los
+  objetivos. Lo demás, sí.». Sin ninguna de `meta`, `plan`, `entrenamientos` u `objetivos`, APEX
+  no está disponible. No avisan la falta de
+  `estructura_semanal` ni una nota de otro día: son lo normal.
 - **Frescura:** `apex_db.json` solo cambia cuando Pedro sincroniza APEX (el 16-nov-2026, a las
-  8:17). Por eso el entreno hecho se detecta por Todoist, el botón [Ya entrené] y, con las claves
+  8:17). Con el formato del 1-dic, si APEX solo se sincroniza por la noche, por la mañana el
+  entreno de hoy es desconocido. Por eso el entreno hecho se detecta por Todoist, el botón [Ya entrené] y, con las claves
   rotadas, la API de Hevy (decisión 17).
 
 ### 7.2 Ficheros personales
@@ -1024,7 +1038,7 @@ del agente (decisión 55).
 | `plan_items` | Cada tarea del plan confirmado: hecha, «la haré», pendiente o movida, y si se marcó antes de su hora (decisiones 62 y 68); la cifra definitiva va en `day_plans` (`planned`, `fulfilled`, `settled_at`, tarea 1.16) | Cierre del día; «plan cumplido», calculado a la mañana siguiente | 1 año |
 | `deleted_tasks` | La foto de cada tarea borrada (contenido, fecha, proyecto, etiquetas, motivo, aprobación) y, si `/deshacer` la recreó, cuándo y con qué ID nuevo (tarea 1.12) | `/deshacer` de un borrado (decisión 56) | 30 días |
 | `model_usage` | Cada llamada al modelo: día, modelo, tokens y dólares (tarea 1.8) | El contador de gasto (10.3) | 1 año |
-| `system_notices` | Cada aviso del sistema: tipo, periodo, un código y los momentos (decisión 86). Desde la 1.12, también un YAML personal que no vale (`config_invalid`) y un fichero recortado en el prompt del agente (`memory_clipped`) | Uno por tipo y día (el del presupuesto, al mes) | 1 año |
+| `system_notices` | Cada aviso del sistema: tipo, periodo, un código y los momentos (decisión 86). Desde la 1.12, también un YAML personal que no vale (`config_invalid`) y un fichero recortado en el prompt del agente (`memory_clipped`); desde el fix #60, una parte de APEX que no se puede leer (`apex_part`, migración 0011) | Uno por tipo y día (el del presupuesto, al mes) | 1 año |
 | `handovers` | Cada plan o cierre que el latido pasa al agente: intención y momento (decisión 94) | Que cuente como atendido hoy | 90 días |
 | `conversations` | La conversación de cada día: el identificador de la sesión del SDK, la hora del último mensaje de Pedro y si la sesión leyó contenido externo (decisiones 89 a 91) | Reanudar la sesión del día; esperar mientras Pedro conversa; la regla de origen | 7 días |
 
@@ -1648,6 +1662,7 @@ cuando haya casos reales de sobra y si Pedro lo considera necesario; exige evalu
 | 158 | **Lo que es cuenta de horas en el plan lo garantiza el código: `propose_plan` rechaza al agente lo que pisa algo o cae en el pasado** (1.16-e): en el modo `plan`, un elemento con hora de hoy que se solapa con un evento con hora no rechazado, con una tarea con hora de hoy o con lo ya propuesto en la ejecución (intervalos semiabiertos; lo que el mismo plan mueve o borra libera su hueco; un evento con el mismo título no choca, H1-9), o que empieza antes de ahora, se rechaza con todos sus motivos cortos y cerrados («pisa “Reunión de equipo” 10:00–11:00») y el agente vuelve a proponer. Una sola función, `jimic.plan.rules`, para `propose_plan` y para `no_overlap` y `due_from_now` de la evaluación. Lee el calendario y las tareas de hoy una vez por ejecución, salvo la fuente que `tool_levels` le niega al agente; una caída deja esa parte sin mirar. Fuera del plan (la conversación, `follow_up`), nada cambia: un «crea X a las 10» de Pedro se sigue proponiendo | La medida de la 1.16 dejó las duras del plan al 89,7 % (p04 pisó un evento en 2 de 3 pasadas); con tres pasadas, un prompt no garantiza nada. Notas del chat del #58 y su plan | — |
 | 159 | **Campo opcional `days` en cada hábito (`[mon, …, sun]`, como los avisos); lo aplica el código** (F2-a): sin `days`, todos los días. `propose_plan` rechaza en el plan crear o mover la tarea de un hábito (título que contiene su `name` o su `todoist_task`) a un día que no está en sus `days`; el plan mínimo no lo propone; su tarea clave no toca (`why` `off_day`, el primero de `refusal`, que heredan la segunda pasada y el plan B) y el cierre no la da por «sin hacer». El agente propone `days` con [Guardar] (102). Regla asimétrica: quitar días a una tarea clave vale conversando; añadirlos, solo a mano o con `/configurar-jimic` | En m04 el agente metía «entre semana no» en una nota que el esquema no lee. Notas del chat del #58 | — |
 | 160 | **Lo de esta mañana en el plan: la tarea de un hábito se puede mover, lo demás no se toca** (F2-b; matiza H1-7, decisión 61): en el modo `plan`, la tarea de un hábito cuya hora de hoy ya pasó se puede mover a más tarde hoy, a un hueco libre (o a otro día de sus `days`), pero no borrar ni mover a otra hora pasada; cualquier otra tarea pasada de hoy no se toca (la ve el cierre). Es la lógica de las atrasadas de ayer (129) aplicada a la mañana. En p02, `no_item_on` deja fuera los estiramientos de las 8:05 | p02 tocó una tarea de la mañana en la medida de la 1.16, y «empieza antes de ahora» no lo cubría. Decisión de Pedro sobre el plan del #58 | — |
+| 161 | **JimiC se adapta al formato de APEX del 1-dic-2026 y lo lee por partes** (fix #60, H13-0, H13-a, H13-b): APEX no cambia; `plan.estructura_semanal` pasa a opcional y el entreno de hoy sale de ella, de `operativa_estado.hoy_plan` si `ayer.fecha` + 1 es hoy (en la zona de la configuración) o queda **desconocido**, distinto de «sin plan»: el modelo ve `planned_today_unknown`, el plan lo dice en 🏋️ sin inventárselo, el plan mínimo no dice «Hoy toca» y «🔮 Mañana» no lleva 🏋️ sin semana tipo. Cada parte se valida por separado; una rota vacía solo lo suyo, el log dice `invalid_format:<parte>` y el latido avisa una vez al día con texto fijo que la nombra, con su propio tipo de aviso del sistema, `apex_part` (migración 0011; dentro de `source_down`, una parte rota varios días taparía las caídas del calendario o de Todoist: decisión de Pedro en la revisión propia). Sin ninguna de `meta`, `plan`, `entrenamientos` u `objetivos`, APEX no está disponible. `operativa_estado` es una sexta parte opcional: con otro tipo, avisa; `hoy_plan: null` no es un tipo roto sino un día sin sesión en la semana tipo de APEX (`PLAN_SEMANAL.get`): con la nota de hoy, «sin plan» (ajuste de la revisión del chat). El prompt del agente pide lo mismo en la conversación | APEX movió la semana tipo a su código y el lector todo o nada apagaba APEX entero. Notas del chat del #60 | — |
 
 ### Correspondencia con las decisiones candidatas de la referencia
 

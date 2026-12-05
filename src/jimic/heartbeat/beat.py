@@ -41,6 +41,14 @@ logger = logging.getLogger(__name__)
 
 INTERVAL = timedelta(minutes=15)
 SOURCE_NAMES = {"calendar": "el calendario", "tasks": "las tareas de Todoist", "apex": "APEX"}
+APEX_PART_NAMES = {
+    "meta": "la fecha de sincronización",
+    "plan": "el plan",
+    "entrenamientos": "los entrenamientos",
+    "objetivos": "los objetivos",
+    "biometricos": "los biométricos",
+    "operativa_estado": "la nota del entreno de hoy",
+}
 HINTS = {"calendar:auth": "Para volver a darle permiso: jimic google autorizar"}
 """The command to run when a source needs Pedro (pending of task 1.5)."""
 MEANWHILE = "Mientras tanto, tus avisos salen a su hora por defecto con un texto sencillo."
@@ -250,6 +258,11 @@ class Heartbeat:
             ]
             if down:
                 system_notices.detect(self._conn, "source_down", day, now, ",".join(down))
+            # Its own kind (decision 161): a part broken for days must not use up the day's
+            # `source_down` and hide a later outage of the calendar or Todoist.
+            if result.state.apex.broken_parts:
+                parts = ",".join(result.state.apex.broken_parts)
+                system_notices.detect(self._conn, "apex_part", day, now, parts)
 
     async def _send(self, verdicts: tuple[Verdict, ...], state: DayState) -> dict[int, str]:
         """Send each `send` verdict as one message; return the failures by verdict index, as
@@ -331,6 +344,8 @@ class Heartbeat:
             return CONFIG_INVALID_TEXT.format(files=_files(notice.detail))
         if notice.kind == "memory_clipped":
             return MEMORY_CLIPPED_TEXT.format(files=_files(notice.detail))
+        if notice.kind == "apex_part":
+            return _apex_parts_text(notice.detail.split(","))
         parts = [entry.split(":", 1)[0] for entry in notice.detail.split(",")]
         names = [SOURCE_NAMES.get(part, part) for part in parts]
         lines = [f"⚠️ Ahora mismo no puedo leer {' ni '.join(names)}."]
@@ -350,3 +365,11 @@ class Heartbeat:
                 continue  # it stays waiting for the next heartbeat
             system_notices.mark_sent(self._conn, notice.id, self._clock.now())
             logger.info("system notice sent (%s)", notice.kind)
+
+
+def _apex_parts_text(parts: list[str]) -> str:
+    """«⚠️ No puedo leer una parte de APEX: los objetivos. Lo demás, sí.» (decision 161)."""
+    names = [APEX_PART_NAMES.get(part, part) for part in parts]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+    some = "una parte" if len(names) == 1 else "unas partes"
+    return f"⚠️ No puedo leer {some} de APEX: {listed}. Lo demás, sí."
