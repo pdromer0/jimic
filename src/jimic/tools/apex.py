@@ -6,8 +6,10 @@ one). It reads the whole file only when it changes (modification time and size),
 the small snapshot of the day, never the file.
 
 When APEX cannot be read the snapshot says so with a code and the service goes on. The code is
-a type (`file_missing`, `invalid_json`, `invalid_format:objetivos`...), never part of the
-content; it goes to the log once, when APEX stops being available.
+a type (`file_missing`, `invalid_json`, `invalid_format:meta`...), never part of the content; it
+goes to the log once, when APEX stops being available. A part of the file that breaks the
+contract is left out (fix #60): the snapshot stays available, says which part in
+`broken_parts`, and the log gets `invalid_format:<part>` once while that part stays broken.
 """
 
 import json
@@ -18,10 +20,8 @@ from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from pydantic import ValidationError
-
 from jimic.clock import Clock
-from jimic.tools.apex_schema import SECTIONS, ApexData, ApexSnapshot, build_snapshot
+from jimic.tools.apex_schema import ApexData, ApexSnapshot, build_snapshot, parse_apex
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +45,8 @@ class _Unreadable(Exception):
         self.code = code
 
 
-type _Result = ApexData | str
-"""What the content gave: the data, or the code of the failure."""
+type _Result = tuple[ApexData, tuple[str, ...]] | str
+"""What the content gave: the data and its broken parts, or the code of the failure."""
 
 
 class LocalApexReader:
@@ -58,6 +58,7 @@ class LocalApexReader:
         self._timezone = timezone
         self._cached: tuple[tuple[int, int], _Result] | None = None
         self._failing = False
+        self._broken: frozenset[str] = frozenset()
 
     def read_today(self) -> ApexSnapshot:
         snapshot = self._snapshot()
@@ -65,6 +66,10 @@ class LocalApexReader:
         if reason is not None and not self._failing:
             logger.warning("APEX unavailable (%s)", reason)
         self._failing = reason is not None
+        broken = frozenset(snapshot.broken_parts)
+        for part in sorted(broken - self._broken):
+            logger.warning("APEX part unavailable (invalid_format:%s)", part)
+        self._broken = broken
         return snapshot
 
     def _snapshot(self) -> ApexSnapshot:
@@ -72,7 +77,8 @@ class LocalApexReader:
             result = self._result()
             if isinstance(result, str):
                 return ApexSnapshot.unavailable(result)
-            return build_snapshot(result, self._clock.now(), self._timezone)
+            data, broken = result
+            return build_snapshot(data, self._clock.now(), self._timezone, broken)
         except _Unreadable as error:
             return ApexSnapshot.unavailable(error.code)
         except Exception as error:  # a bug here must not take the service down
@@ -116,10 +122,5 @@ class LocalApexReader:
             document = json.loads(raw)
         except ValueError, RecursionError:  # bad JSON, bad UTF-8 or nested too deep
             return "invalid_json"
-        try:
-            return ApexData.model_validate(document)
-        except ValidationError as error:
-            first = error.errors(include_input=False, include_url=False, include_context=False)[0]
-            # Only a section we know: the next names in `loc` can be Pedro's own keys.
-            section = first["loc"][0] if first["loc"] else "root"
-            return f"invalid_format:{section if section in SECTIONS else 'root'}"
+        # The codes name only parts we know, never Pedro's own keys or values.
+        return parse_apex(document)

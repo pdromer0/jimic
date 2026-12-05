@@ -69,6 +69,17 @@ INVENTED_APEX: dict = {
 }
 """El fichero de las notas de la tarea 1.6: sincronizado el lunes 2030-01-07 a las 8:15."""
 
+INVENTED_APEX_NEW: dict = {key: value for key, value in INVENTED_APEX.items() if key != "plan"} | {
+    "plan": {"inicio": "2030-01-01", "fin": "2030-02-28", "horizonte": {"semanas": 8}},
+    "operativa_estado": {
+        "hoy_plan": "Pierna · fuerza",
+        "ayer": {"fecha": "2030-01-06", "resumen": "inventado"},
+        "senales": [],
+    },
+}
+"""El formato de APEX desde el 1-dic-2026 (fix #60): sin `estructura_semanal` y con la nota del
+día que sincronizó, el lunes 2030-01-07 (`ayer.fecha` + 1)."""
+
 SECRET_WORKOUT = "Zq7 Remo inventado"
 SECRET_VALUE = 6.1375
 """Un título y un valor que no pueden aparecer en ningún log."""
@@ -77,6 +88,11 @@ SECRET_VALUE = 6.1375
 def invented() -> dict:
     """A copy of `INVENTED_APEX` that a test can change."""
     return copy.deepcopy(INVENTED_APEX)
+
+
+def invented_new() -> dict:
+    """A copy of `INVENTED_APEX_NEW` that a test can change."""
+    return copy.deepcopy(INVENTED_APEX_NEW)
 
 
 def invented_with_secrets() -> dict:
@@ -97,9 +113,11 @@ def write_apex(path: Path, data: dict) -> Path:
     return path
 
 
-def invented_snapshot(now: str = "2030-01-07 09:00") -> ApexSnapshot:
-    """The snapshot of the invented file at `now`, for the tests of what reads APEX."""
-    return build_snapshot(ApexData.model_validate(INVENTED_APEX), madrid(now), MADRID)
+def invented_snapshot(now: str = "2030-01-07 09:00", data: dict | None = None) -> ApexSnapshot:
+    """The snapshot of the invented file (or of `data`) at `now`, for the tests of what reads
+    APEX."""
+    document = INVENTED_APEX if data is None else data
+    return build_snapshot(ApexData.model_validate(document), madrid(now), MADRID)
 
 
 class FixedApexReader:
