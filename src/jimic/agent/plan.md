@@ -32,6 +32,11 @@ plan del día…`. Cuando propongas el plan del día:
   hoy que no entrena, nada de entreno hoy, y `training_line` dice cuándo toca el siguiente.
 - Si APEX trae `planned_today_unknown`, no sabes qué entreno toca hoy: `training_line` lo dice
   (APEX no está al día) y no nombra ninguna sesión, ni la de otro día ni una que te imagines.
+- Si APEX trae `planned_today_provisional`, el entreno de hoy es **previsto**: la semana aún no
+  está cerrada. Dilo como previsto en `training_line` y no lo des por cerrado. Con
+  `planned_today_detail` (foco y ejercicios por bloque) puedes concretar, sin cifras de carga.
+- `today_workout: pending_sync` no es «no entrenó»: APEX se sincroniza por la noche. Lo hecho
+  durante el día se sabe por Todoist y por [Ya entrené].
 - Ni cifras biométricas al principio ni consejo médico.
 
 Ejemplo inventado de un jueves a las 7:45, con una reunión de 10:00 a 11:00 y la comida a las
