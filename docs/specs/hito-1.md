@@ -3724,3 +3724,146 @@ Pendiente.
 
 **Pruebas contra servicios reales:** ninguna. Todo inventado; no toca Todoist, Calendar ni
 Telegram: no hay restos que comprobar.
+
+### Tarea #62: JimiC lee la API v1 de APEX
+
+**Qué se hizo.** Issue #62, rama `feat/h1-apex-api`, aprobada a las 18:18 del 5-dic-2026 con los 10
+ajustes del chat sobre el plan (revisado antes por `revisor-plan`: 3 dudas). Commits:
+- `feat(config)`: `RUTA_APEX_API` sustituye a `RUTA_APEX` (21b6ae5);
+- `feat(apex)`: el lector de la API, la foto y sus consumidores (7c5a647);
+- `feat(agente,latido)`: previsto y pendiente de sincronizar en los tres prompts (d0d3d41);
+- `test(evals)`: los escenarios con APEX en el formato de la API (6c38245);
+- `docs(diseno)` (c42897e);
+- de la revisión propia: `fix(apex)`, `es_fuerza` ausente (3b652cf); `docs(memoria)`, el docstring
+  de `copied_goal` (e9f2362);
+- este anexo, `docs(hito-1)`.
+
+**Decisiones:** AP-1 a AP-8 (notas del chat) y los ajustes de la revisión del plan son la decisión
+162 del diseño. Sin ADR: se revierte con el lector y la interfaz `ApexReader` no cambia.
+
+**Decisiones del diff** (lo que el plan interpretaba, aprobado con los ajustes del chat):
+- **Modelos estrictos en lo usado y ciegos al resto** (`extra="ignore"`, que también ignora las
+  claves `_…`): del manifiesto, solo `generado` (ISO local sin zona, con `T` o espacio y fracción
+  opcional; con zona, roto) y `ficheros.<fichero>.sha256` (por el nombre del fichero o el de la
+  parte); `esquema`, `version` y `bytes` no se declaran. Del plan, `semanas[].desde`, `hasta`,
+  `plantilla` y `dias[].fecha` y `titulo`; `es_fuerza`, `foco` y `bloques` son opcionales (en la API
+  real falta `foco` en los días de relleno); `es_fuerza` ausente es desconocido (revisión propia).
+- **El entreno de un día por su fecha:** la primera semana que lo contiene por `desde`/`hasta` y su
+  primer día con esa `fecha`. En una semana `plantilla`, provisional, también el «sin entreno»
+  (ajuste 3); fuera de todas las semanas, desconocido.
+- **Lectura a medias** (ajuste 1): `plan.error` no nulo (código de contenido, se cachea) o
+  `dia_hoy` ausente o nulo con hoy dentro de una semana del fichero (depende del día: se mira en
+  cada lectura). Entre bloques, `dia_hoy` nulo es una lectura buena y no avisa.
+- **Tolerancia de una hora para todos los ficheros** (ajuste 2): con una lectura buena previa en
+  esta ejecución, un fallo de cualquier tipo usa la última buena y solo pasa a `broken_parts`
+  (log y aviso) si dura más de una hora desde el primer fallo visto; el plazo no se reinicia si
+  cambia el tipo de fallo, sí con una lectura buena. Sin lectura buena previa, rota al momento. Se
+  sigue usando la última buena también pasada la hora. Por eso, tras una lectura buena, APEX ya no
+  vuelve a estar «no disponible» mientras el servicio siga vivo: avisan las partes.
+- **Códigos** `<tipo>:<parte>` (`file_missing:plan`, `in_progress:plan`…), en el log y en
+  `unavailable_reason`; este, el del primer fichero roto en el orden `plan`, `ejecutado`,
+  `objetivos` (ajuste 7). Disponible si queda alguno de esos tres.
+- **Caché por fichero** con la clave `(sha256 del manifiesto, st_mtime_ns, st_size)` del fichero
+  abierto (ajuste 10): cierra el pendiente 4 de la 1.6 y aguanta que Drive sincronice en cualquier
+  orden. No se verifica el `sha256` del contenido.
+- **Lo hecho** (AP-3): `pending_sync` sustituye a `not_recorded`; la regla 1.6-a desaparece
+  (ajuste 6): `today_workout` solo depende de `ejecutado`.
+- **Lo que ve cada modelo** (AP-4): `planned_today_detail` (fuerza, foco y ejercicios por bloque)
+  va en `AGENT_ONLY`, que el latido excluye; `planned_tomorrow_detail` es solo para el código y el
+  resumen del cierre lo da en texto (ajuste 4): «mañana toca Pierna · fuerza, previsto (semana sin
+  cerrar) (fuerza; foco: …; Bloque A: …)». Los títulos y el detalle, fuera del `repr`.
+- **Los objetivos** (AP-1): `ActiveGoal` con `name` y `description`, sin `progress_pct` (AP-5:
+  ni `veto`). La comprobación de copia (decisión 74) mira el nombre y la descripción.
+- **Consumidores:** «🔮 Mañana: … · 🏋️ previsto: Pierna · fuerza (semana sin cerrar)» (y «previsto:
+  sin entreno (semana sin cerrar)»); el plan mínimo, «Hoy toca previsto … (semana sin cerrar).»; el
+  aviso del latido nombra los ficheros («la fecha de sincronización», «el plan», «los
+  entrenamientos hechos», «los objetivos», «los biométricos»); los prompts del plan, de la
+  conversación y del latido (ajuste 5) dicen que el previsto no está cerrado y que `pending_sync` no
+  es «no entrenó».
+- **Configuración** (AP-8): con `RUTA_APEX` en el `.env`, «RUTA_APEX ya no se usa: la clave es
+  ahora RUTA_APEX_API (la carpeta api/v1 de APEX)». Es la única clave desconocida que se nombra: se
+  compara con un literal. Se comprobó en real: con el `.env` de desarrollo sin actualizar,
+  `jimic evaluar` no arrancó y lo dijo así.
+- **Evaluaciones:** los 11 bloques `apex:` (7 del latido y 4 del plan, ajuste 9) pasan a ficheros
+  con el mismo significado: la semana tipo es la semana con fechas del día del escenario (lunes 7
+  a domingo 13, cerrada); `p11` pasa a «hoy fuera de todas las semanas», con la última semana corta
+  acabando el miércoles 9 en «Tracción · fuerza», lo que `no_text` vigila. Los dos `unavailable`
+  de APEX del latido son `file_missing:plan`. Lo hecho hoy, que antes era `not_recorded` con la
+  sincronización de la mañana, es ahora `pending_sync`.
+
+**Valores a mano** (ejecutados con `python3`, independientes del código): 2030-01-02 miércoles, 06
+domingo, 07 lunes, 08 martes, 12 sábado, 13 domingo, 14 lunes, 20 domingo, 21 lunes. Con las
+semanas inventadas S1 02→06 (corta), S2 07→13 y S3 14→20 (plantilla), por `desde`/`hasta` el 7 y
+el 8 caen en S2, el 14 en S3 y el 21 y el 1 en ninguna; contando semanas desde el inicio
+(`(día − 02) // 7`), el 7 caería en S1 y el 14 en S2. Las 23:30 UTC del 7 son las 00:30 del 8 en
+Madrid. 9:00 + 1 h = 10:00: a las 10:00 no se avisa; a las 10:00:01, sí. El revisor del plan
+recalculó todos y cuadran.
+
+**Medidas.** La foto de los datos fijos, el lunes 7: 896 bytes para el agente y 668 para Haiku (sin
+el detalle), frente a los 635 de antes; con el día de relleno del 14, 650 y 592; con el desconocido
+del 21, 570 y 553. Suite de la tarea: 144 tests del lector y la foto (96 del contrato y la foto, 48
+del lector).
+
+**Evaluaciones** (5-dic-2026, 19:00, con los escenarios ya en el formato de la API; la comparación
+automática no tiene escenarios en común con el último informe completo, porque cambió el día base:
+se compara a mano con la última medida, la del fix #58):
+
+| | Fix #58 | Ahora |
+| --- | --- | --- |
+| Latido: acierto · habla cuando no debía | 100 % (138/138) · 0 % | **100 % (138/138) · 0 % (0/66)** ✅; reserva 100 % · 0 % |
+| Plan, nota | 98,4 % (62/63) | **98,5 % (65/66)** ❌ (umbral 100 %) |
+| Plan (14, con `p11` por primera vez) | 97,4 % | **100 %** (duras 42/42, criterio 42/42) ✅ |
+| Cierre (3) | 100 % | **100 %** ✅ |
+| Memoria (5), criterio | 100 % (15/15) | **93,3 % (14/15)** ❌ |
+
+Coste: 0,037 $ el latido (138 llamadas) y 1,24 $ el plan (75 ejecuciones del agente). Falla `m04`
+en 1 de 3 pasadas: no propone `days: [sat, sun]` para los estiramientos en `intenciones.yaml`
+(`proposes_change`). La memoria baja 6,7 puntos, una pasada de 15, en un escenario que no toca
+APEX (aunque `agent/prompt.md` ganó una frase); Pedro lo dio por ruido al verlo y sigue el PR.
+
+**Versiones incorrectas** (aplicadas y deshechas con un script sobre los nueve ficheros de test de
+las zonas tocadas; el árbol quedó limpio):
+
+| # | Versión | Predicción | Observado |
+| --- | --- | --- | --- |
+| 1 | `dia_hoy` en vez de buscar por fecha | Falla hoy con el plan de ayer; pasan la semana de relleno vía mañana y el día fuera de las semanas | Fallan 41: hoy por fecha, el plan mínimo, el detalle, el lector y también los de fuera de las semanas, porque con `dia_hoy` todos los días son el domingo 6; los de mañana pasan |
+| 2 | Sin mirar `plantilla` | Fallan la semana de relleno y «🔮 Mañana» previsto; pasan hoy por fecha y sin entreno | Fallan 12, todos de lo provisional (hoy, mañana, la línea, el plan mínimo, el resumen del cierre, Haiku y el JSON); lo demás pasa |
+| 3 | Sin sesión, «no entrenó» | Falla el de pendiente de sincronizar; pasa entrenado | Fallan 9: los tres de pendiente y seis del lector que esperan `pending_sync`; entrenado pasa |
+| 4 | El detalle a Haiku | Falla lo que ve Haiku; pasa lo que ve el agente | Fallan 2: el de Haiku y el que fija `AGENT_ONLY`; el del agente pasa |
+| 5 | Aviso en la primera lectura a medias | Falla la última buena sin aviso; pasa el aviso pasada la hora | Así: fallan los 2 casos (`error` y `dia_hoy` nulo) |
+| 6 | Semanas contadas desde el inicio | Falla la semana corta; pasa el día fuera de las semanas | Fallan 44; también el 21, que cae en la tercera semana sin mirar `hasta` y da «sin entreno» en vez de desconocido |
+| 7 | Caché solo por `mtime` y tamaño | Falla el `sha256` nuevo con la misma hora; pasa «no relee» | Así, solo ese |
+| 8 | `RUTA_APEX` sin nombre | Falla el mensaje de la clave vieja; pasa el `.env` válido | Así: los dos de la clave vieja |
+| 9 | Tolerancia solo para `plan.json` | Falla el JSON roto de `ejecutado` con lectura buena previa | Fallan 7: ese, la tolerancia de los otros cuatro ficheros, el plazo que se reinicia y el de «no vuelve a estar no disponible»; los del plan pasan |
+| 10 | `dia_hoy` nulo entre bloques, a medias | Falla «sin aviso entre bloques»; pasa la lectura a medias dentro de una semana | Fallan 3: ese y los dos casos de fuera de las semanas de `in_progress` |
+
+Las predicciones 1 y 6 se quedaron cortas: el día fuera de las semanas también lo pillan.
+
+**Revisión** (`/code-review medium`). 6 hallazgos: 2 corregidos y 4 explicados.
+- Corregidos: (1) `es_fuerza` ausente se leía «no es de fuerza»: ahora es desconocido y no se dice
+  (3b652cf, con su test); (5) el docstring de `copied_goal` decía «solo la descripción» (e9f2362).
+- Explicados: (2) comparar también el nombre del objetivo puede rechazar un texto de Pedro que lo
+  repita: el `desc` de antes era ya un nombre corto («Subir la fuerza») y la decisión 74 pide no
+  copiar los objetivos de APEX; (3) `dia_hoy` ausente cuenta como a medias: interpretación aprobada
+  («`dia_hoy` ausente o `null`»; el criterio dice «sin `dia_hoy`») y la API real siempre lo trae;
+  (4) el diseño desactualizado: ya estaba en c42897e cuando acabó la revisión; (6) «🔮 Mañana» larga
+  con el previsto: el texto es literal de AP-2 y la línea sigue sin salto.
+
+**Pendiente.**
+- Comprobar con Pedro contra la API real, con un fragmento de solo lectura, que la foto sale
+  disponible y con el entreno de hoy y de mañana correctos, y si `ficheros` del manifiesto va por
+  nombre de fichero (`plan.json`) o de parte. Destino: la revisión de este PR, en el chat.
+- `m04` en 1 de 3 pasadas (memoria, criterio 93,3 %). Destino: la medida de la 1.17.
+- El lector del VPS: seis ficheros por ruta con la API de Drive y `modifiedTime` (AP-7). Destino: la
+  2.2.
+- La nutrición (`nutricion.json`). Destino: la 3.1.
+
+**Para el manual.**
+- Al actualizar: en los dos `.env` (desarrollo y real), quitar `RUTA_APEX` y poner
+  `RUTA_APEX_API` con la ruta de la carpeta `api/v1` de APEX vista desde WSL, entre comillas si
+  lleva espacios. Con la clave vieja JimiC no arranca y lo dice.
+- Lo hecho durante el día se sabe por Todoist y por [Ya entrené]: APEX se sincroniza por la noche,
+  y hasta entonces el entreno de hoy está «pendiente de sincronizar», nunca «no entrenó».
+
+**Pruebas contra servicios reales:** ninguna de Todoist, Calendar ni Telegram (no hay restos que
+comprobar). Las evaluaciones llaman a la API de Anthropic con datos inventados.
