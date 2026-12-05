@@ -204,7 +204,8 @@ def tomorrow_line(
 ) -> str:
     """`🔮 Mañana: 9:00 Dentista · 🏋️ Pierna · fuerza`, in one line."""
     parts = [_first_event(calendar, tomorrow, timezone)]
-    if apex.available:
+    # Without the weekly structure tomorrow's workout is unknown: «sin entreno» would be false.
+    if apex.available and not apex.planned_tomorrow_unknown:
         planned = apex.planned_tomorrow
         parts.append(f"🏋️ {clip(planned, TOMORROW_TITLE) if planned else NO_TRAINING}")
     return f"🔮 Mañana: {' · '.join(parts)}"

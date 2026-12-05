@@ -25,6 +25,8 @@ from jimic.tools.todoist import TaskList
 
 GREETING = "Hoy voy a medio gas: te dejo lo básico y lo demás lo vemos luego."
 REASON = "hábito clave que falta hoy"
+UNKNOWN_TRAINING = "No sé qué entreno toca hoy: APEX no está al día."
+"""The line when APEX does not say today's workout (fix #60): never a guess."""
 
 
 def missing_habits(habits: Sequence[Habit], tasks: TaskList, today: date) -> list[Habit]:
@@ -64,6 +66,8 @@ def training_line(apex: ApexSnapshot) -> str | None:
         return None
     if apex.today_workout == TodayWorkout.TRAINED:
         return "Hoy ya has entrenado: bien hecho."
+    if apex.planned_today_unknown:
+        return UNKNOWN_TRAINING
     if apex.planned_today:
         return f"Hoy toca {apex.planned_today}."
     return None

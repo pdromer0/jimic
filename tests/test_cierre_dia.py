@@ -6,6 +6,7 @@ Datos del e08 inventado (`close_data.py`): un jueves a las 21:30.
 from datetime import date, datetime, timedelta
 
 import pytest
+from apex_data import invented_new, invented_snapshot
 from close_data import (
     FRIDAY,
     OFFERS,
@@ -217,6 +218,14 @@ def test_con_el_calendario_caido_lo_dice_y_sin_apex_solo_el_calendario():
 def test_sin_entreno_previsto_lo_dice():
     apex = apex_e08().model_copy(update={"planned_tomorrow": None})
     assert tomorrow_line(free_calendar(), apex, FRIDAY, MADRID).endswith("🏋️ sin entreno previsto")
+
+
+def test_sin_semana_tipo_la_linea_de_manana_no_lleva_entreno():
+    """Pilla «sin entreno previsto» cuando no se sabe (versión incorrecta 4): el formato de APEX
+    del 1-dic no trae la semana tipo."""
+    apex = invented_snapshot("2030-01-07 21:30", invented_new())
+    assert apex.planned_tomorrow_unknown
+    assert tomorrow_line(free_calendar(), apex, FRIDAY, MADRID) == "🔮 Mañana: calendario libre"
 
 
 def test_un_titulo_largo_no_rompe_la_linea():
