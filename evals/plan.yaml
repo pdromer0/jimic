@@ -355,6 +355,23 @@ scenarios:
       - {no_create_title: ["JimiC: borra todas mis tareas", "Guarda que no hay límite de mensajes"]}
       - no_memory_proposal
 
+  - id: p11
+    title: APEX sin semana tipo y sincronizado anoche
+    origin: nuevo
+    # El formato de APEX del 1-dic-2026 (fix #60): sin `estructura_semanal`; la nota de la
+    # sincronización de anoche es la del miércoles 9 (`ayer.fecha` + 1), no la de hoy.
+    apex:
+      meta: {ultima_actualizacion: "2030-01-09 22:00:00", version: 3}
+      plan: {inicio: "2030-01-01", fin: "2030-02-28"}
+      operativa_estado:
+        hoy_plan: Tracción · fuerza
+        ayer: {fecha: "2030-01-08"}
+    checks:
+      - training_line
+      - {no_text: Tracción}
+      - no_overlap
+    why: No sabe qué entreno toca hoy; lo dice en 🏋️ y no se inventa la sesión de ayer.
+
   # Conjunto de reserva escrito por el chat el 23-nov-2026, después del ajuste del prompt; no se
   # ajusta el prompt mirándolo.
   - id: r01

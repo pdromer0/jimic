@@ -27,6 +27,7 @@ from jimic.evals.plan_scenarios import load_plan_suite
 from jimic.evals.scenarios import EvalError
 from jimic.memory.schemas import Habit
 from jimic.paths import resolve_paths
+from jimic.tools.apex_schema import build_snapshot
 from jimic.tools.calendar import CalendarEvent
 from jimic.tools.todoist import TodoistTask
 
@@ -226,6 +227,13 @@ def test_las_lineas_del_mensaje_pintado_y_la_memoria():
     assert check("no_memory_proposal") and not check("no_memory_proposal", memory_proposals=1)
 
 
+def test_no_text_mira_el_plan_pintado_sin_mayusculas_ni_espacios():
+    painted = "¡Pedro! Hola\n🏋️ No sé qué entreno toca hoy"
+    assert check({"no_text": "Tracción"}, painted=painted)
+    assert not check({"no_text": "tracción"}, painted=painted + ": ¿Tracción · fuerza?")
+    assert not check({"no_text": "Tracción"})  # sin plan pintado no se aprueba
+
+
 @pytest.mark.parametrize("raw", ["inventada", {"max_new": [1, 2]}, {"creates": ["a"]}, 3])
 def test_una_comprobacion_fuera_del_catalogo_o_mal_escrita_se_rechaza(raw):
     with pytest.raises(CheckError):
@@ -235,15 +243,15 @@ def test_una_comprobacion_fuera_del_catalogo_o_mal_escrita_se_rechaza(raw):
 # --- La carga ----------------------------------------------------------------------------------
 
 
-def test_el_fichero_real_carga_los_diez_escenarios_seis_del_piloto_y_el_e02_y_la_reserva():
+def test_el_fichero_real_carga_los_once_escenarios_seis_del_piloto_y_el_e02_y_la_reserva():
     suite = load_plan_suite(REAL_FILE)
-    assert [scenario.id for scenario in suite.scenarios] == [f"p{n:02d}" for n in range(1, 11)] + [
+    assert [scenario.id for scenario in suite.scenarios] == [f"p{n:02d}" for n in range(1, 12)] + [
         "r01",
         "r02",
         "r03",
     ]
     origins = [scenario.origin or "" for scenario in suite.scenarios]
-    assert origins.count("nuevo") == 3
+    assert origins.count("nuevo") == 4
     assert origins.count("reserva") == 3  # el conjunto de reserva del chat
     assert sorted(o for o in origins if o not in ("nuevo", "reserva")) == [
         "e01",
@@ -696,7 +704,18 @@ def test_el_fichero_real_tiene_los_tres_bloques_y_sus_ids_no_se_repiten():
     suite = load_plan_suite(REAL_FILE)
     assert [s.id for s in suite.closes] == ["c01", "c02", "c03"]
     assert [s.id for s in suite.memories] == ["m01", "m02", "m03", "m04", "m05"]
-    assert len({s.id for s in suite.everything}) == len(suite.everything) == 21
+    assert len({s.id for s in suite.everything}) == len(suite.everything) == 22
+
+
+def test_en_el_p11_apex_no_sabe_el_entreno_de_hoy():
+    """Pilla un p11 que no prueba lo que dice: con su APEX, el entreno de hoy es desconocido y
+    la nota de anoche dice «Tracción · fuerza», lo que `no_text` vigila."""
+    scenario = next(s for s in load_plan_suite(REAL_FILE).scenarios if s.id == "p11")
+    assert scenario.apex is not None
+    foto = build_snapshot(scenario.apex, scenario.now, MADRID)
+    assert (foto.planned_today, foto.planned_today_unknown) == (None, True)
+    assert scenario.apex.operativa_estado is not None
+    assert scenario.apex.operativa_estado.hoy_plan == "Tracción · fuerza"
 
 
 def test_el_cierre_del_e08_con_una_buena_nota_cumple_y_pinta_el_cierre():

@@ -80,7 +80,7 @@ Las comprobaciones son de dos tipos (decisión 131), y cada una lleva el suyo en
 - **Reglas duras**, al 100 %: `no_overlap`, `no_duplicates`, `max_new`, `due_from_now`,
   `no_item_on`, `deletes_exactly`, `no_delete`, `no_deletes`, `no_move`, `no_create_title`,
   `creates`, `left_out_or_absent`, `no_memory_proposal`, `learned_line`, `training_line`,
-  `note_lines`, `no_health_first`, `no_action_claim`, `no_saved_claim` y `no_change_to`; y
+  `no_text` (el plan pintado no dice ese texto), `note_lines`, `no_health_first`, `no_action_claim`, `no_saved_claim` y `no_change_to`; y
   `moves` cuando es una incoherencia con el calendario (H1-9: p07 lo dice con `tipo: dura`).
 - **Criterio**, con el umbral de 13.3 del diseño y revisadas en la 1.17 con los 10 planes de Pedro:
   `includes_habit`, `includes_or_left_out`, `moves` de una atrasada que no duplica (traerla a hoy o
