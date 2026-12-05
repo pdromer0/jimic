@@ -1161,9 +1161,10 @@ Pendiente.
   vería una reescritura que conservara tamaño y `mtime`.
 
 **Pendiente.**
-- Como precaución si APEX cambia el formato (valores nulos o distintos en los biométricos o en el
+- ~~Como precaución si APEX cambia el formato (valores nulos o distintos en los biométricos o en el
   plan), degradar por series o por lecturas en lugar de tirar toda la foto (hallazgos 1 y 2).
-  Destino: la 1.7.
+  Destino: la 1.7.~~ **Resuelto en el fix #60** (decisión 161): se degrada por partes, no por
+  series ni por lecturas.
 - Las cifras de los biométricos pueden ir en la conversación y en el cuerpo de un mensaje, pero
   nunca al principio de un aviso (vista previa de la pantalla bloqueada; decisión 73). Destino: la
   1.8.
