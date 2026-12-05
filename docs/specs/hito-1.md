@@ -3623,7 +3623,9 @@ revierte con el lector y no cambia ninguna interfaz pública.
   aviso de siempre; si no es un objeto, `invalid_format:root`.
 - **`operativa_estado`, sexta parte opcional:** ausente no avisa (formato antiguo); con otro tipo,
   parte rota con aviso («la nota del entreno de hoy») y entreno desconocido. `hoy_plan` en blanco,
-  desconocido.
+  desconocido; `hoy_plan: null` es un día sin sesión en la semana tipo de APEX (escribe
+  `PLAN_SEMANAL.get(weekday)`): con la nota de hoy, «sin plan», sin parte rota ni aviso; con una de
+  otro día, desconocido (ajuste de la revisión).
 - **La cadena del entreno de hoy:** plan legible y hoy fuera del bloque → sin plan; semana tipo →
   su día (manda sobre la nota); nota con `ayer.fecha` + 1 = hoy, en la zona de la configuración →
   `hoy_plan`; si no, desconocido.
@@ -3688,8 +3690,9 @@ Pendiente.
 
 **Pendiente.**
 - Comprobar con Pedro contra el `apex_db.json` real, con un fragmento de solo lectura, que la foto
-  sale disponible y con el entreno de hoy correcto, y qué escribe APEX en `hoy_plan` un día de
-  descanso (hallazgo 6). Destino: la revisión de este PR, en el chat.
+  sale disponible y con el entreno de hoy correcto. Destino: la revisión de este PR, en el chat. Lo
+  que escribe APEX un día sin sesión (hallazgo 6) ya lo resolvió el chat: `null`, no texto en
+  blanco (ajustes de la revisión).
 - Si una parte rota debe llegar al modelo como «desconocida» y no como vacía (hallazgo 2), o la
   nota de hoy usarse con un bloque caducado (hallazgo 4). Destino: D-2.
 - Límite conocido, para el manual: si APEX solo se sincroniza por la noche, por la mañana el
@@ -3697,6 +3700,21 @@ Pendiente.
 - Lanzar `p11` en la próxima medida de `jimic evaluar plan`. Destino: la siguiente medida (1.17).
 - D-2 (contrato con APEX, avisos de sus cambios, `jimic apex check`), `operativa.senales`, H-14
   y H-15: fuera de esta tarea.
+
+**Ajustes de la revisión** (chat, 5-dic-2026; 1 hallazgo, corregido).
+- `hoy_plan: null` dejaba la nota entera como parte rota y daba un aviso `apex_part` falso: APEX
+  escribe `null` un día sin sesión en su semana tipo. `Note.hoy_plan` admite `None`; con la nota
+  de hoy es «sin plan» y con una de otro día, desconocido (ff860de). Tests: la nota de hoy y la de
+  ayer con `null`, y el lector sin parte rota ni log.
+- Versión incorrecta, `hoy_plan: str`. Predicción (del chat): falla el de la nota de hoy con
+  `null` y el resto pasa. Observado: fallan 3, el del lector y los dos casos del test de la foto;
+  el de la nota de ayer también, porque además del desconocido exige que no haya parte rota, y
+  con `str` el `null` rompe la nota sea del día que sea. El resto, 333, pasa. El caso de `null`
+  del test del contrato de la nota se quitó: ya no es un tipo roto.
+- N3 de la ronda: la primera falló en pre-commit porque el anexo se editó mientras corría (pyright
+  vio el fichero cambiar, con 0 errores; pytest y gitleaks, en verde); repetida una vez sin tocar
+  nada, en verde en 4:39 (pre-commit 0:28, pytest 4:09 con 2111 tests y 13 omitidos, gitleaks de
+  la historia 0:02).
 
 **Pruebas contra servicios reales:** ninguna. Todo inventado; no toca Todoist, Calendar ni
 Telegram: no hay restos que comprobar.
