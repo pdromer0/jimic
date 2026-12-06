@@ -58,6 +58,7 @@ from jimic.channel.message import (
     parse_callback,
     render,
     reply_chunks,
+    telegram_html,
 )
 from jimic.channel.taps import Followup, TapHandler, process_tap, sweep
 from jimic.clock import Clock
@@ -338,14 +339,16 @@ class TelegramChannel:
         return self.last_sent
 
     async def send_text(self, text: str) -> int:
-        """Send `text` as plain text, without keyboard or preview; return its `message_id`.
+        """Send `text` escaped (`telegram_html`: its file names in code, never links), without
+        keyboard or preview; return its `message_id`.
 
         Raises `SendError` if Telegram refuses it.
         """
         try:
             sent = await self._app.bot.send_message(
                 chat_id=self._chat_id,
-                text=text,
+                text=telegram_html(text),
+                parse_mode=ParseMode.HTML,
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             )
         except TelegramError as error:

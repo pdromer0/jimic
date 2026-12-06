@@ -152,7 +152,7 @@ def test_la_demo_ensena_un_paso_de_la_puesta_en_marcha_con_guardar():
     assert kind == "memory"
     view = render(onboarding, 3)
     assert view.text.startswith(demo.ONBOARDING_ANSWER)
-    assert "📝 rutina.md · cambiar" in view.text
+    assert "📝 <code>rutina.md</code> · cambiar" in view.text
     assert "Antes: ## Comidas" in view.text
     assert [[b.label for b in row] for row in view.keyboard] == [
         ["1 💾 Guardar", "1 ✏️ Cambiar", "1 ✖️ No"]

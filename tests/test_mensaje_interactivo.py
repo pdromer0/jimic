@@ -25,8 +25,10 @@ from jimic.channel.message import (
     parse_callback,
     release,
     render,
+    reply_chunks,
     resolve,
     targets,
+    telegram_html,
     telegram_length,
     worst_length,
 )
@@ -202,6 +204,69 @@ def test_el_titulo_y_los_resultados_salen_escapados():
     )
     after = resolve(message, {0: Outcome("y", "<ok> & listo")})
     assert render(after, 1).text.endswith("a*b_c — &lt;ok&gt; &amp; listo")
+
+
+# --- Nombres de fichero en letra de código (H-5f) -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("Apunté en ideas.md lo de correr.", "Apunté en <code>ideas.md</code> lo de correr."),
+        ("limites.yaml no vale", "<code>limites.yaml</code> no vale"),
+        ("(preferencias.md)", "(<code>preferencias.md</code>)"),
+        ("memoria/rutina.md", "<code>memoria/rutina.md</code>"),
+        ("rutina.md y objetivos.md", "<code>rutina.md</code> y <code>objetivos.md</code>"),
+        ("p. ej. 1.5 y jimic.log", "p. ej. 1.5 y jimic.log"),
+        ("ideas.mdx y ideas.md.bak", "ideas.mdx y ideas.md.bak"),
+        ("x.ideas.md y https://x.md", "x.ideas.md y https://x.md"),
+        ("info@empresa.md", "info@empresa.md"),  # el dominio de un correo, no un fichero
+        ("ideas.m…", "ideas.m…"),  # un título que `fit_titles` acortó
+        ("a" * 101 + ".md", "a" * 101 + ".md"),  # demasiado largo para ser un nombre
+        ("", ""),
+    ],
+)
+def test_solo_los_nombres_de_fichero_van_en_letra_de_codigo(text, html):
+    """Valores a mano del plan. Pilla marcar algo que no es un nombre (`jimic.log`, `1.5`) o
+    dejar un nombre sin marcar, que Telegram convierte en un enlace a una web."""
+    assert telegram_html(text) == html
+
+
+def test_el_nombre_se_marca_despues_de_escapar_lo_que_lo_rodea():
+    """Pilla envolver antes de escapar: `<code>` saldría como `&lt;code&gt;`."""
+    assert telegram_html("<ideas.md> & rutina.md") == (
+        "&lt;<code>ideas.md</code>&gt; &amp; <code>rutina.md</code>"
+    )
+
+
+def test_un_mensaje_con_botones_lleva_los_nombres_en_codigo_y_la_cabecera_en_negrita():
+    """Pilla un mensaje con botones que no pasa por el marcado, o una cabecera sin su `<b>`."""
+    message = make_message(["Apuntar en ideas.md"], header="Cambios en limites.yaml")
+    after = resolve(message, {0: Outcome("y", "guardado en ideas.md")})
+    assert render(after, 1).text == (
+        "<b>Cambios en <code>limites.yaml</code></b>\n\n"
+        "1. Apuntar en <code>ideas.md</code> — guardado en <code>ideas.md</code>"
+    )
+
+
+def test_el_peor_caso_sigue_acotando_un_texto_con_nombres():
+    """Un nombre crece como mucho ×4,4 (`&a.md`) y `&`, ×5: el tope sigue siendo cota."""
+    message = make_message(["&a.md " * 50], header="H")
+    names = resolve(message, {0: Outcome("y", "a.md " * 7 + "a.md")})
+    assert telegram_length(render(names, 1).text) <= worst_length(message)
+
+
+def test_una_linea_larga_no_parte_un_nombre_entre_dos_mensajes():
+    """Valores a mano: cortar por caracteres dejaría `' <code'` y `'>ideas.md</code>'`."""
+    chunks = reply_chunks("x" * 4090 + " ideas.md")
+    assert chunks == ["x" * 4090, "<code>ideas.md</code>"]
+
+
+def test_una_linea_larga_no_parte_una_entidad_ni_un_emoji():
+    chunks = reply_chunks("x" * 4094 + "&🏋")
+    assert chunks == ["x" * 4094, "&amp;🏋"]
+    chunks = reply_chunks("x" * 4095 + "🏋")
+    assert chunks == ["x" * 4095, "🏋"]
 
 
 @pytest.mark.parametrize(

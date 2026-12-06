@@ -3867,3 +3867,88 @@ Las predicciones 1 y 6 se quedaron cortas: el día fuera de las semanas también
 
 **Pruebas contra servicios reales:** ninguna de Todoist, Calendar ni Telegram (no hay restos que
 comprobar). Las evaluaciones llaman a la API de Anthropic con datos inventados.
+
+### Fix #64: nombres de fichero sin enlace y el resumen de /memoria
+
+**Qué se hizo.** Issue #64 (hallazgos H-5f y H-18 de la validación funcional del H1), rama
+`fix/h1-enlaces-y-resumen`, aprobada a las 19:40 del 5-dic-2026. Commits:
+- `fix(canal)`: los nombres de fichero en letra de código (b5505aa);
+- `fix(memoria)`: el resumen con el sitio y el esfuerzo del latido (5a74dd5);
+- de la revisión propia: `fix(latido)`, el tope del mensaje mide el HTML que sale (f496f6f); y
+  `fix(canal)`, el dominio de un correo no es un nombre (7cc0b08);
+- este anexo, `docs(hito-1)`.
+
+H-5f y H-18 quedan **resueltos**. Sin decisión nueva del diseño ni ADR: se revierte con dos
+funciones y no cambia ninguna interfaz pública.
+
+**Decisiones del diff** (lo que el plan interpretaba, aprobado):
+- **Qué es un nombre:** `FILE_NAME`, sobre el texto ya escapado:
+  `(?<![\w./:-])[\w-][\w/-]{0,99}\.(?:md|yaml)(?![\w/-]|\.\w)`. Letras (con tildes), dígitos, `_`,
+  `-` y `/` (`memoria/rutina.md` va entero); puntuación detrás, sí. No marca `ideas.mdx`,
+  `ideas.md.bak`, `x.ideas.md`, `https://x.md` ni una palabra de más de 100 caracteres (así una
+  marca siempre cabe en un mensaje).
+- **Una sola función**, `telegram_html` (escapa y marca), en lugar del `_escape` de antes: la usan
+  `_text` (todo mensaje con botones, cabecera en `<b>` incluida: `<b><code>…</code></b>` es válido),
+  `reply_chunks` y `send_text`.
+- **`reply_chunks`** corta una línea demasiado larga por átomos (`ATOM`: un nombre marcado, una
+  entidad o un carácter): ni la marca ni `&amp;` quedan partidas.
+- **`send_text`** (latido sin botones y avisos del sistema) pasa a `ParseMode.HTML`: es el tercer
+  camino que las notas no nombraban, con avisos como «⚠️ limites.yaml no vale…». Pedro lo metió en
+  la tarea al aprobar el plan. Un texto sin nombres se ve igual que antes.
+- **El resumen** importa `MAX_TOKENS` (2048) y `EFFORT` (`low`) de `heartbeat/decide.py`; el log del
+  que no vale, `memory summary: invalid (<stop_reason>)`.
+- **Tests que cambian por el comportamiento:** el de `send_text` (ahora HTML), el de [📖 Ver] y los
+  textos del mensaje de memoria, la demo y la evaluación del plan (el nombre, en `<code>`). Y dos
+  valores a mano del mensaje de memoria (decisión de Pedro durante la implementación): el cambio de
+  las 8 ocupa **368** en su peor estado (antes 355) y el tope de «antes» y «después» por fichero
+  baja a **1903 a 1906** (antes 1909 a 1913, anexo de la 1.12): son los 13 caracteres de
+  `<code></code>` en el título.
+
+**Valores a mano** (con código propio, troceando por palabras, y la medida antigua más el marcado):
+- `Apunté en ideas.md lo de correr.` → `Apunté en <code>ideas.md</code> lo de correr.`;
+  `limites.yaml no vale` → `<code>limites.yaml</code> no vale`; `(preferencias.md)` →
+  `(<code>preferencias.md</code>)`; `p. ej. 1.5 y jimic.log`, igual; `a < b & c` →
+  `a &lt; b &amp; c`.
+- La línea `"x"*4090 + " ideas.md"`: por caracteres se cortaría en `' <code'`; por átomos, 4090 y
+  `<code>ideas.md</code>`.
+- `worst_length` sigue siendo cota: `&` crece ×5 y un nombre, como mucho ×4,4 (`&a.md`).
+- Topes del mensaje de memoria: intenciones 1903, preferencias 1903, limites 1905, objetivos 1905,
+  rutina 1906; el peor caso del cambio de las 8, 368.
+
+**Versiones incorrectas** (predicción frente a observado):
+1. Marcar solo en los mensajes con botones → predicho: fallan la respuesta del agente, la línea
+   larga y `send_text`. Observado: esos y el de [📖 Ver] (4); los de botones pasan.
+2. Envolver antes de escapar → predicho: el de `<`/`&` junto al nombre y la cabecera. Observado:
+   esos y todo test con un nombre (21), porque `<code>` sale escapado.
+3. Cortar por caracteres → predicho: solo el de la línea larga. Observado: también el de la entidad
+   y el emoji (la predicción se quedó corta: sin átomos, `&amp;` también se parte).
+4. `MAX_TOKENS = 1024` sin esfuerzo → falla el del request, como se predijo.
+5. Log sin motivo → falla el del log, como se predijo.
+
+**Medidas.** El contrato del resumen no se lanzó en la tarea (cuesta dinero y lo lanza Pedro):
+queda en «Pendiente».
+
+**Revisión** (`/code-review medium`). 4 hallazgos: 2 corregidos, 1 explicado y 1 pendiente.
+- Corregidos: (1, importante) el lote del latido se medía en bruto y `send_text` ya manda HTML:
+  podía pasar de 4096 (f496f6f, con su test: 400 `&` son 2000 y dos bloques ocupan 4002); (3) el
+  dominio de un correo (`info@empresa.md`) salía partido (7cc0b08). `R&D.md` se queda marcando
+  `D.md`: un caso raro que el plan aceptó (`&amp;ideas.md` marca el nombre).
+- Explicado: (2) una ruta con `/` o `.` delante (`~/.config/jimic/ideas.md`) no se marca, a
+  propósito, para no tocar las URL. JimiC nombra los ficheros sin ruta.
+- Pendiente: (4) un emoji con selector de variación (`⚠️`) puede partirse en el corte de una línea
+  de más de 4096. Ya pasaba antes de este fix.
+
+**Pendiente.**
+- El contrato del resumen contra Haiku real (`JIMIC_CONTRATO=1 uv run pytest
+  tests/test_contrato_resumen.py -s`, unos céntimos). Destino: la revisión de este PR, lo lanza
+  Pedro.
+- Ver en el móvil un aviso y una respuesta con `ideas.md`, sin enlace. Destino: la revisión de
+  este PR.
+- Comprobar en el móvil si Telegram enlaza `ideas.md` dentro de una ruta
+  (`~/.config/jimic/ideas.md`). Destino: la revisión de este PR; si lo enlaza, un fix.
+- El emoji partido en el corte de una línea enorme (hallazgo 4). Destino: Backlog.
+- El resto de H-5 (que `/memoria` y `/deshacer` se lean mejor) y H-14: fuera (notas). H-14 va en el
+  H2.
+
+**Pruebas contra servicios reales:** ninguna de Todoist, Calendar ni Telegram (no hay restos que
+comprobar). El contrato del resumen llama a la API de Anthropic con ficheros inventados.

@@ -100,7 +100,7 @@ def test_el_cambio_se_ensena_con_el_antes_y_el_despues_exactos_y_escapados():
     view = render(memory_message([entry]), 1)
     assert view.text == (
         "<b>Para tu memoria</b>\n\n"
-        "1. 📝 limites.yaml · cambiar\nAntes: a &lt; b &amp; c\nDespués: a &gt; b"
+        "1. 📝 <code>limites.yaml</code> · cambiar\nAntes: a &lt; b &amp; c\nDespués: a &gt; b"
     )
     assert [[b.label for b in row] for row in view.keyboard] == [
         ["1 💾 Guardar", "1 ✏️ Cambiar", "1 ✖️ No"]
@@ -117,8 +117,10 @@ def test_add_y_remove_dicen_nada_donde_no_hay():
         ),
         1,
     )
-    assert "1. 📝 preferencias.md · añadir\nAntes: (nada)\nDespués: - Café" in view.text
-    assert "2. 📝 rutina.md · quitar\nAntes: - Libres\nDespués: (nada)" in view.text
+    assert (
+        "1. 📝 <code>preferencias.md</code> · añadir\nAntes: (nada)\nDespués: - Café" in view.text
+    )
+    assert "2. 📝 <code>rutina.md</code> · quitar\nAntes: - Libres\nDespués: (nada)" in view.text
 
 
 def test_la_idea_lleva_apuntar_y_no_y_no_hay_fila_global():
@@ -127,26 +129,28 @@ def test_la_idea_lleva_apuntar_y_no_y_no_hay_fila_global():
     assert [[b.label for b in row] for row in view.keyboard] == [["1 📝 Apuntar", "1 ✖️ No"]]
 
 
-def test_el_cambio_de_las_8_ocupa_355_en_su_peor_estado():
-    """Valor a mano del plan (con 40 `&` de estado), con la línea entera de `quiet_hours`."""
+def test_el_cambio_de_las_8_ocupa_368_en_su_peor_estado():
+    """Valor a mano del plan (con 40 `&` de estado), con la línea entera de `quiet_hours`: 355,
+    más los 13 de `<code></code>` en el nombre del fichero (fix #64)."""
     from jimic.channel.message import worst_length
 
-    assert worst_length(memory_message([change()])) == 355
+    assert worst_length(memory_message([change()])) == 368
 
 
 @pytest.mark.parametrize(
     ("file", "most"),
     [
-        ("intenciones.yaml", 1909),
-        ("preferencias.md", 1910),
-        ("limites.yaml", 1911),
-        ("objetivos.md", 1911),
-        ("rutina.md", 1913),
+        ("intenciones.yaml", 1903),
+        ("preferencias.md", 1903),
+        ("limites.yaml", 1905),
+        ("objetivos.md", 1905),
+        ("rutina.md", 1906),
     ],
 )
 def test_el_tope_de_tamano_es_por_fichero(file, most):
     """Ajuste 12: «antes» y «después» ASCII iguales caben hasta `most` cada uno (valores del
-    revisor), y uno más ya no. Nunca se recorta lo que se enseña."""
+    revisor, menos los 13 de `<code></code>` en el nombre, fix #64), y uno más ya no. Nunca se
+    recorta lo que se enseña."""
     fits = memory_message([change(file=file, before="x" * most, after="x" * most)])
     assert all(not item.title.endswith("…") for item in fits.items)
     with pytest.raises(MessageTooLong):
@@ -166,7 +170,7 @@ def test_guardar_escribe_registra_el_origen_y_recarga(w):
     approval = w.show(change())
     result = w.tap(approval, 1, "save")
     assert result.code == "resolved" and w.status(approval) == "approved"
-    assert result.view is not None and "1. 📝 limites.yaml" in result.view.text
+    assert result.view is not None and "1. 📝 <code>limites.yaml</code>" in result.view.text
     assert "💾 guardado" in result.view.text and result.view.keyboard == ()
     assert '"08:00"' in (w.config_dir / "limites.yaml").read_text(encoding="utf-8")
     assert w.change_rows() == [("limites.yaml", "replace", PEDRO)]

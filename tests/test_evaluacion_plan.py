@@ -429,7 +429,7 @@ def test_el_gasto_de_una_pasada_de_dos_turnos_es_el_de_sus_tokens_y_no_el_acumul
 def test_la_pasada_escribe_los_cambios_de_ayer_y_sale_la_linea_aprendida():
     plan = {**GOOD_PLAN, "items": [GOOD_PLAN["items"][0]]}
     result, _ = one_pass(plan, scenario_id="p06")
-    assert "🧠 Desde ayer he aprendido: preferencias.md · cambiado" in result.painted
+    assert "🧠 Desde ayer he aprendido: <code>preferencias.md</code> · cambiado" in result.painted
     assert result.ok, result.failed
 
 

@@ -449,6 +449,27 @@ def test_lo_que_no_cabe_en_4096_vuelve_a_la_cola(conn):
     assert [item.intent for item in queue.items] == ["aviso_10"]
 
 
+def test_el_tope_de_4096_mide_el_texto_escapado_que_sale(conn):
+    """Fix #64: `send_text` manda HTML. Valores a mano: 400 `&` escapados son 2000; dos bloques
+    ocupan 2000 + 2 + 2000 = 4002 y el tercero ya no cabe. Pilla medir el texto sin escapar,
+    con el que cabrían los tres (1204) y Telegram rechazaría el mensaje (6004)."""
+    names = ["aviso_0", "aviso_1", "aviso_2"]
+    its = intentions(*[{**PLANTS, "id": name, "days": ["mon"]} for name in names])
+    queue = WaitingNotices()
+    verdicts = second_pass(
+        madrid("2030-01-07T16:30"),
+        tuple(outgoing(name, "&" * 400) for name in names),
+        its,
+        limits(),
+        sent(conn, MONDAY),
+        queue,
+    )
+    assert [(v.action, v.reason, v.intents) for v in verdicts] == [
+        ("wait", "message_full", ("aviso_2",)),
+        ("send", "ok", ("aviso_0", "aviso_1")),
+    ]
+
+
 def test_un_aviso_sin_proactivos_hoy_sale_solo_sin_esperar(conn):
     assert only(run(conn, "2030-01-07T10:15", outgoing("regar")))[:2] == ("send", "ok")
 
